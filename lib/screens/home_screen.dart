@@ -1,9 +1,12 @@
-import 'dart:convert' show base64Decode;
+import 'dart:convert' show json;
 import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:intl/intl.dart';
+import 'package:http/http.dart' as http;
+import 'package:geolocator/geolocator.dart';
 
 // 📍 Standard Project Imports
 import '../main.dart';
@@ -30,67 +33,133 @@ class HomeScreen extends StatefulWidget {
 class _HomeScreenState extends State<HomeScreen> {
   bool isDarkMode = false;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
-  late ScrollController _marqueeController;
-  Timer? _marqueeTimer;
+  final TextEditingController _searchController = TextEditingController();
+
+  // Weather State Variables
+  String _temp = "--";
+  String _condition = "Loading...";
+  String _windSpeed = "0";
+  String _rainProb = "0";
+  String? _location;
+  bool _isDay = true;
+  bool _isLoadingWeather = false;
+  List<dynamic> _weeklyForecast = [];
+
+  final List<String> _allSuggestions = [
+    'Sales', 'Orders', 'Expenses', 'Live Crops', 'Inventory', 'Market Prices', 'Add Crop'
+  ];
 
   @override
   void initState() {
     super.initState();
     _loadThemeSettings();
-    _marqueeController = ScrollController();
-    WidgetsBinding.instance.addPostFrameCallback((_) => _startMarquee());
+    _loadCachedWeather();
+    _fetchWeather();
   }
 
-  void _startMarquee() {
-    _marqueeTimer = Timer.periodic(const Duration(milliseconds: 50), (timer) {
-      if (_marqueeController.hasClients) {
-        double maxExtent = _marqueeController.position.maxScrollExtent;
-        double currentOffset = _marqueeController.offset;
-        if (currentOffset >= maxExtent) {
-          _marqueeController.jumpTo(0);
-        } else {
-          _marqueeController.animateTo(currentOffset + 2,
-              duration: const Duration(milliseconds: 50), curve: Curves.linear);
-        }
-      }
+  Future<void> _loadCachedWeather() async {
+    final prefs = await SharedPreferences.getInstance();
+    setState(() {
+      _temp = prefs.getString('last_temp') ?? "--";
+      _condition = prefs.getString('last_condition') ?? "Syncing...";
+      _location = prefs.getString('last_loc') ?? "My Farm";
     });
+  }
+
+  Future<void> _fetchWeather() async {
+    if (_isLoadingWeather) return;
+    setState(() => _isLoadingWeather = true);
+
+    try {
+      Position position = await Geolocator.getCurrentPosition(
+          desiredAccuracy: LocationAccuracy.high);
+
+      final url = 'https://api.open-meteo.com/v1/forecast?latitude=${position.latitude}&longitude=${position.longitude}&current_weather=true&daily=weathercode,temperature_2m_max,temperature_2m_min,precipitation_probability_max&timezone=auto';
+
+      final response = await http.get(Uri.parse(url));
+
+      if (response.statusCode == 200) {
+        final data = json.decode(response.body);
+        final current = data['current_weather'];
+        final daily = data['daily'];
+
+        final prefs = await SharedPreferences.getInstance();
+        prefs.setString('last_temp', current['temperature'].round().toString());
+        prefs.setString('last_condition', _getWeatherCondition(current['weathercode']));
+
+        setState(() {
+          _temp = current['temperature'].round().toString();
+          _windSpeed = current['windspeed'].toString();
+          _isDay = current['is_day'] == 1;
+          _condition = _getWeatherCondition(current['weathercode']);
+          _location = "Agri Zone";
+          _weeklyForecast = List.generate(7, (i) => {
+            'day': daily['time'][i],
+            'max': daily['temperature_2m_max'][i],
+            'min': daily['temperature_2m_min'][i],
+            'rain': daily['precipitation_probability_max'][i],
+            'code': daily['weathercode'][i],
+          });
+          _isLoadingWeather = false;
+        });
+      }
+    } catch (e) {
+      setState(() => _isLoadingWeather = false);
+    }
+  }
+
+  String _getWeatherCondition(int code) {
+    if (code == 0) return "Clear Sky";
+    if (code <= 3) return "Partly Cloudy";
+    if (code <= 67) return "Rainy";
+    if (code >= 80) return "Thunderstorm";
+    return "Clear Sky";
+  }
+
+  Future<void> _handleRefresh() async {
+    await _fetchWeather();
+    setState(() {});
   }
 
   Future<void> _loadThemeSettings() async {
     final prefs = await SharedPreferences.getInstance();
+    setState(() => isDarkMode = prefs.getBool('isDarkMode') ?? false);
+  }
+
+  Future<void> _toggleTheme() async {
+    final prefs = await SharedPreferences.getInstance();
     setState(() {
-      isDarkMode = prefs.getBool('isDarkMode') ?? false;
+      isDarkMode = !isDarkMode;
+      prefs.setBool('isDarkMode', isDarkMode);
     });
   }
 
-  @override
-  void dispose() {
-    _marqueeTimer?.cancel();
-    _marqueeController.dispose();
-    super.dispose();
-  }
-
-  // 📍 SMOOTH NAVIGATION HELPER
   void _smoothNavigate(Widget screen) {
-    Navigator.push(
-      context,
-      PageRouteBuilder(
-        transitionDuration: const Duration(milliseconds: 400),
-        pageBuilder: (context, animation, secondaryAnimation) => screen,
-        transitionsBuilder: (context, animation, secondaryAnimation, child) {
-          return FadeTransition(opacity: animation, child: child);
-        },
-      ),
-    );
+    Navigator.push(context, PageRouteBuilder(
+      transitionDuration: const Duration(milliseconds: 400),
+      pageBuilder: (context, anim, secAnim) => screen,
+      transitionsBuilder: (context, anim, secAnim, child) => FadeTransition(opacity: anim, child: child),
+    ));
   }
 
+  void _performGlobalSearch(String query) {
+    if (query.isEmpty) return;
+    _searchController.clear();
+    String q = query.toLowerCase();
+    if (q.contains('sale')) _smoothNavigate(const SalesScreen());
+    else if (q.contains('order')) _smoothNavigate(const FarmerOrdersScreen());
+    else if (q.contains('expense')) _smoothNavigate(const ExpenseTrackerScreen());
+    else if (q.contains('crop')) _smoothNavigate(const InventoryScreen(products: []));
+  }
+
+  // 📍 FIX: Restored missing Logout Dialog logic
   Future<void> _showLogoutDialog() async {
     return showDialog(
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(AppTranslations.translate(context, 'logout')),
-        content: Text(AppTranslations.translate(context, 'logout_confirm_msg') ?? "Are you sure you want to log out?"),
+        content: const Text("Are you sure you want to log out?"),
         actions: [
           TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
           ElevatedButton(
@@ -110,507 +179,438 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget build(BuildContext context) {
     return Scaffold(
       key: _scaffoldKey,
-      appBar: AppBar(
-        backgroundColor: const Color(0xFF4A6D41),
-        title: Text(
-            AppTranslations.translate(context, 'farmer_dashboard'),
-            style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-        iconTheme: const IconThemeData(color: Colors.white),
-        elevation: 0,
-      ),
-      drawer: _buildDrawer(),
-      body: Column(
-        children: [
-          _buildMarqueeHeader(),
-          Expanded(
-            child: SingleChildScrollView(
-              physics: const BouncingScrollPhysics(),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SizedBox(height: 20),
-                  _buildFertilizerStoreSection(),
-                  const SizedBox(height: 30),
-                  _buildLiveCropsSection(),
-                  const SizedBox(height: 40),
-                ],
-              ),
-            ),
-          ),
-          const Divider(height: 1),
-          _buildBottomActionSection(),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildMarqueeHeader() {
-    final user = FirebaseAuth.instance.currentUser;
-    return StreamBuilder<DocumentSnapshot>(
-      stream: FirebaseFirestore.instance.collection('users').doc(user?.email).snapshots(),
-      builder: (context, snapshot) {
-        String displayName = "Farmer";
-        if (snapshot.hasData && snapshot.data!.exists) {
-          var data = snapshot.data!.data() as Map<String, dynamic>;
-          displayName = data['name'] ?? "Farmer";
-        }
-        String welcomeMsg = "WELCOME TO AGRIMARKET, $displayName  •  ";
-
-        return Container(
-          height: 45, // Slightly larger for professional look
-          color: const Color(0xFF4A6D41).withOpacity(0.08),
-          child: ListView.builder(
-            controller: _marqueeController,
-            scrollDirection: Axis.horizontal,
-            itemBuilder: (context, index) => Center(
-              child: Text(
-                welcomeMsg.toUpperCase(),
-                style: const TextStyle(color: Color(0xFF2E4D26), fontWeight: FontWeight.w900, fontSize: 15, letterSpacing: 1.2),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildDrawer() {
-    final user = FirebaseAuth.instance.currentUser;
-    return Drawer(
-      child: StreamBuilder<DocumentSnapshot>(
-        stream: FirebaseFirestore.instance.collection('users').doc(user?.email).snapshots(),
-        builder: (context, snapshot) {
-          String name = "Farmer";
-          String imageUrlBase64 = "";
-          String role = "customer";
-
-          if (snapshot.hasData && snapshot.data!.exists) {
-            var data = snapshot.data!.data() as Map<String, dynamic>;
-            name = data['name'] ?? "Farmer Name";
-            imageUrlBase64 = data['imageUrl'] ?? "";
-            role = data['role'] ?? "customer";
-          }
-
-          return Column(
-            children: [
-              // 📍 TAP ON HEADER TO VIEW FULL PROFILE
-              GestureDetector(
-                onTap: () {
-                  Navigator.pop(context);
-                  _smoothNavigate(const ProfileScreen(role: 'farmer',));
-                },
-                child: UserAccountsDrawerHeader(
-                  decoration: const BoxDecoration(color: Color(0xFF4A6D41)),
-                  accountName: Text(name, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-                  accountEmail: Text(user?.email ?? "No Email"),
-                  currentAccountPicture: Hero(
-                    tag: 'profile-pic',
-                    child: CircleAvatar(
-                      backgroundColor: Colors.white,
-                      child: imageUrlBase64.isNotEmpty
-                          ? ClipOval(child: Image.memory(base64Decode(imageUrlBase64), width: 90, height: 90, fit: BoxFit.cover))
-                          : const Icon(Icons.person, size: 45, color: Color(0xFF4A6D41)),
-                    ),
-                  ),
-                ),
-              ),
-              Expanded(
-                child: ListView(
-                  padding: EdgeInsets.zero,
-                  children: [
-                    _buildSidebarRatingInfo(),
-                    if (role == 'farmer')
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-                        child: ElevatedButton(
-                          style: ElevatedButton.styleFrom(
-                            backgroundColor: Colors.orange[800],
-                            foregroundColor: Colors.white,
-                            padding: const EdgeInsets.symmetric(vertical: 15),
-                            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                            elevation: 4,
-                          ),
-                          onPressed: () {
-                            Navigator.pop(context);
-                            Navigator.pushReplacement(context, MaterialPageRoute(builder: (c) => const CustomerMarketScreen()));
-                          },
-                          child: const Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: [
-                              Icon(Icons.storefront_rounded),
-                              SizedBox(width: 10),
-                              Text("ENTER MARKET", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15)),
-                            ],
-                          ),
-                        ),
-                      ),
-                    const Divider(),
-                    _drawerTile(Icons.person_outline, 'view profile', () {
-                      Navigator.pop(context);
-                      _smoothNavigate(const ProfileScreen(role: 'farmer',));
-                    }),
-                    _drawerTile(Icons.language_rounded, 'language', _showLanguageSelector),
-                    _drawerTile(Icons.edit_note_rounded, 'edit profile', () {
-                      Navigator.pop(context);
-                      _smoothNavigate(const EditProfileScreen(role: 'farmer'));
-                    }),
-                    SwitchListTile(
-                      secondary: Icon(isDarkMode ? Icons.dark_mode : Icons.light_mode, color: const Color(0xFF4A6D41)),
-                      title: Text(AppTranslations.translate(context, 'dark mode')),
-                      value: isDarkMode,
-                      onChanged: (bool value) async {
-                        final prefs = await SharedPreferences.getInstance();
-                        setState(() => isDarkMode = value);
-                        themeNotifier.value = value ? ThemeMode.dark : ThemeMode.light;
-                        await prefs.setBool('isDarkMode', value);
-                      },
-                    ),
-                  ],
-                ),
-              ),
-              const Divider(),
-              _drawerTile(Icons.logout_rounded, 'logout', _showLogoutDialog, color: Colors.red),
-              const SizedBox(height: 20),
-            ],
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _drawerTile(IconData icon, String translationKey, VoidCallback onTap, {Color? color}) {
-    return ListTile(
-      leading: Icon(icon, color: color ?? const Color(0xFF4A6D41)),
-      title: Text(AppTranslations.translate(context, translationKey), style: TextStyle(color: color, fontWeight: FontWeight.w600)),
-      onTap: onTap,
-    );
-  }
-
-  Widget _buildSidebarRatingInfo() {
-    final user = FirebaseAuth.instance.currentUser;
-    return StreamBuilder<QuerySnapshot>(
-      stream: FirebaseFirestore.instance.collection('farmer_reviews').where('farmerEmail', isEqualTo: user?.email).snapshots(),
-      builder: (context, snapshot) {
-        double avgRating = 0.0;
-        int reviewCount = 0;
-        if (snapshot.hasData && snapshot.data!.docs.isNotEmpty) {
-          reviewCount = snapshot.data!.docs.length;
-          double total = 0;
-          for (var doc in snapshot.data!.docs) total += (doc['rating'] ?? 0).toDouble();
-          avgRating = total / reviewCount;
-        }
-        return Container(
-          margin: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
-          padding: const EdgeInsets.all(15),
-          decoration: BoxDecoration(color: Colors.grey[50], borderRadius: BorderRadius.circular(15), border: Border.all(color: Colors.grey[200]!)),
-          child: InkWell(
-            onTap: () => _smoothNavigate(const FarmerReviewsScreen()),
-            child: Row(children: [
-              const Icon(Icons.stars_rounded, color: Colors.amber, size: 28),
-              const SizedBox(width: 12),
-              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-                const Text("Service Rating", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 14)),
-                Text(reviewCount == 0 ? "New Farmer" : "${avgRating.toStringAsFixed(1)} / 5.0 ($reviewCount Reviews)", style: const TextStyle(fontSize: 12, color: Colors.grey)),
-              ]),
-            ]),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _buildFertilizerStoreSection() {
-    return Padding(
-      padding: const EdgeInsets.symmetric(horizontal: 20),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          const Text("Agriculture Store", style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF2E4D26))),
-          const SizedBox(height: 15),
-          InkWell(
-            onTap: () => _smoothNavigate(const FertilizerStoreScreen()),
-            child: Container(
-              width: double.infinity,
-              height: 190,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(25),
-                image: const DecorationImage(
-                  image: NetworkImage("https://images.unsplash.com/photo-1628352081506-83c43123ed6d?q=80&w=1000&auto=format&fit=crop"),
-                  fit: BoxFit.cover,
-                  colorFilter: ColorFilter.mode(Colors.black45, BlendMode.darken),
-                ),
-                boxShadow: [BoxShadow(color: Colors.green.withOpacity(0.2), blurRadius: 15, offset: const Offset(0, 8))],
-              ),
-              child: Padding(
-                padding: const EdgeInsets.all(25),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisAlignment: MainAxisAlignment.end,
-                  children: [
-                    const Text("Seeds & Fertilizers", style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.bold)),
-                    const Text("Find nearby stores and daily deals", style: TextStyle(color: Colors.white70, fontSize: 14)),
-                    const SizedBox(height: 15),
-                    Container(
-                      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                      decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(30)),
-                      child: const Text("Visit Now", style: TextStyle(color: Color(0xFF4A6D41), fontWeight: FontWeight.bold)),
-                    )
-                  ],
-                ),
-              ),
-            ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildLiveCropsSection() {
-    final user = FirebaseAuth.instance.currentUser;
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 20),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              const Text("My Live Crops", style: TextStyle(fontSize: 22, fontWeight: FontWeight.w900, color: Color(0xFF2E4D26))),
-              IconButton(onPressed: () => _smoothNavigate(const InventoryScreen(products: [])), icon: const Icon(Icons.arrow_forward_ios, size: 18, color: Color(0xFF4A6D41))),
-            ],
-          ),
-        ),
-        SizedBox(
-          height: 240,
-          child: StreamBuilder<QuerySnapshot>(
-            stream: FirebaseFirestore.instance.collection('products').where('farmerId', isEqualTo: user?.uid).snapshots(),
-            builder: (context, snapshot) {
-              if (snapshot.connectionState == ConnectionState.waiting) return const Center(child: CircularProgressIndicator());
-              if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
-                return Center(child: Text(AppTranslations.translate(context, 'no_crops_listed')));
-              }
-              return ListView.builder(
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(horizontal: 20),
-                physics: const BouncingScrollPhysics(),
-                itemCount: snapshot.data!.docs.length,
-                itemBuilder: (context, index) {
-                  var data = snapshot.data!.docs[index].data() as Map<String, dynamic>;
-                  return _cropCard(data);
-                },
-              );
-            },
-          ),
-        ),
-      ],
-    );
-  }
-
-  Widget _cropCard(Map<String, dynamic> product) {
-    String base64Image = (product['images'] as List).isNotEmpty ? product['images'][0] : "";
-    num remaining = product['quantity'] ?? 0;
-    num total = product['totalStock'] ?? remaining;
-    double progress = total > 0 ? (remaining / total).clamp(0.0, 1.0) : 0.0;
-
-    return Container(
-      width: 180,
-      margin: const EdgeInsets.only(right: 20, bottom: 15, top: 10),
-      decoration: BoxDecoration(
-          color: Theme.of(context).cardColor,
-          borderRadius: BorderRadius.circular(22),
-          boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.06), blurRadius: 12, offset: const Offset(0, 6))]
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            flex: 3,
-            child: ClipRRect(
-              borderRadius: const BorderRadius.vertical(top: Radius.circular(22)),
-              child: base64Image.isNotEmpty
-                  ? Image.memory(base64Decode(base64Image), fit: BoxFit.cover, width: double.infinity)
-                  : Container(color: Colors.grey[100], child: const Icon(Icons.eco, color: Colors.grey, size: 40)),
-            ),
-          ),
-          Padding(
-            padding: const EdgeInsets.all(15),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      backgroundColor: const Color(0xFFF8FAF7),
+      resizeToAvoidBottomInset: false,
+      endDrawer: _buildProfessionalSidebar(),
+      body: RefreshIndicator(
+        color: const Color(0xFF4A6D41),
+        onRefresh: _handleRefresh,
+        child: Stack(
+          children: [
+            Column(
               children: [
-                Text(product['name'] ?? "", style: const TextStyle(fontWeight: FontWeight.w800, fontSize: 16)),
-                const SizedBox(height: 4),
-                Text("${remaining.toStringAsFixed(0)} ${product['unit'] ?? 'kg'} left",
-                    style: TextStyle(fontSize: 12, color: remaining < (total * 0.2) ? Colors.red : Colors.grey[600], fontWeight: FontWeight.w600)),
-                const SizedBox(height: 10),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(10),
-                  child: LinearProgressIndicator(
-                    value: progress,
-                    minHeight: 6,
-                    backgroundColor: Colors.grey.shade100,
-                    valueColor: AlwaysStoppedAnimation<Color>(remaining < (total * 0.2) ? Colors.red : const Color(0xFF4A6D41)),
+                _buildModernGreenHeader(),
+                Expanded(
+                  child: SingleChildScrollView(
+                    physics: const AlwaysScrollableScrollPhysics(),
+                    child: Column(
+                      children: [
+                        _buildEnhancedWeatherCard(),
+                        const SizedBox(height: 10),
+                        _buildBigStoreTile(),
+                        const SizedBox(height: 20),
+                        _buildBigCropsTile(),
+                        const SizedBox(height: 140),
+                      ],
+                    ),
                   ),
                 ),
               ],
             ),
-          ),
-        ],
-      ),
-    );
-  }
-
-  Widget _buildBottomActionSection() {
-    return Container(
-      padding: const EdgeInsets.only(top: 15, bottom: 30, left: 20, right: 20),
-      decoration: BoxDecoration(color: Theme.of(context).scaffoldBackgroundColor, boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, -5))]),
-      child: Row(children: [
-        Expanded(child: _actionBtn(Icons.analytics_outlined, 'sales', () => _smoothNavigate(const SalesScreen()), const Color(0xFF4A6D41))),
-        const SizedBox(width: 15),
-        _actionCircleBtn(),
-        const SizedBox(width: 15),
-        Expanded(child: _actionBtn(Icons.add_circle_outline, 'add_crop', () => _smoothNavigate(const AddProductScreen()), const Color(0xFF6B8E61))),
-      ]),
-    );
-  }
-
-  Widget _actionBtn(IconData icon, String label, VoidCallback onTap, Color color) {
-    return ElevatedButton.icon(
-      onPressed: onTap, icon: Icon(icon, size: 20),
-      label: Text(AppTranslations.translate(context, label), style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 13)),
-      style: ElevatedButton.styleFrom(backgroundColor: color, foregroundColor: Colors.white, padding: const EdgeInsets.symmetric(vertical: 18), shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(18))),
-    );
-  }
-
-  Widget _actionCircleBtn() {
-    return InkWell(
-      onTap: _showFeatureMenu,
-      child: Container(padding: const EdgeInsets.all(14), decoration: const BoxDecoration(color: Color(0xFF4A6D41), shape: BoxShape.circle, boxShadow: [BoxShadow(color: Colors.black26, blurRadius: 8)]), child: const Icon(Icons.grid_view_rounded, color: Colors.white, size: 30)),
-    );
-  }
-
-  void _showFeatureMenu() {
-    showModalBottomSheet(
-      context: context,
-      backgroundColor: Colors.white,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
-      builder: (context) => Container(
-        padding: const EdgeInsets.all(30),
-        child: Column(mainAxisSize: MainAxisSize.min, children: [
-          Container(width: 50, height: 5, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10))),
-          const SizedBox(height: 30),
-          GridView.count(
-            shrinkWrap: true, crossAxisCount: 4, mainAxisSpacing: 25,
-            children: [
-              _featureIcon(Icons.shopping_bag_outlined, 'orders', const FarmerOrdersScreen()),
-              _featureIcon(Icons.inventory_2_outlined, 'inventory', const InventoryScreen(products: [])),
-              _featureIcon(Icons.currency_rupee, 'market', const MarketPricesScreen()),
-              _featureIcon(Icons.wallet_outlined, 'expenses', const ExpenseTrackerScreen()),
-            ],
-          ),
-        ]),
-      ),
-    );
-  }
-
-  Widget _featureIcon(IconData icon, String label, Widget? target) {
-    return InkWell(
-      onTap: () { Navigator.pop(context); if (target != null) _smoothNavigate(target); },
-      child: Column(children: [
-        CircleAvatar(radius: 25, backgroundColor: const Color(0xFF4A6D41).withOpacity(0.1), child: Icon(icon, color: const Color(0xFF4A6D41))),
-        const SizedBox(height: 8),
-        Text(AppTranslations.translate(context, label), style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold), textAlign: TextAlign.center),
-      ]),
-    );
-  }
-
-  void _showLanguageSelector() {
-    showModalBottomSheet(
-      context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(25))),
-      builder: (context) => Container(
-        padding: const EdgeInsets.symmetric(vertical: 25),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const Text("Select Language", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 20)),
-            const SizedBox(height: 15),
-            _langItem('en', 'English'),
-            _langItem('mr', 'मराठी'),
-            _langItem('hi', 'हिन्दी'),
+            _buildFarmerBottomNav(),
           ],
         ),
       ),
     );
   }
 
-  Widget _langItem(String code, String label) {
-    return ListTile(
-      title: Text(label, textAlign: TextAlign.center, style: const TextStyle(fontWeight: FontWeight.w500)),
-      onTap: () async {
-        languageNotifier.value = Locale(code);
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('language_code', code);
-        Navigator.pop(context);
+  Widget _buildModernGreenHeader() {
+    return Container(
+      padding: const EdgeInsets.only(top: 50, left: 20, right: 20, bottom: 25),
+      decoration: const BoxDecoration(
+        color: Color(0xFF4A6D41),
+        borderRadius: BorderRadius.vertical(bottom: Radius.circular(35)),
+      ),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              const Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text("Hello Farmers,", style: TextStyle(color: Colors.white70, fontSize: 14)),
+                  Text("AgriMarket Dashboard", style: TextStyle(color: Colors.white, fontSize: 22, fontWeight: FontWeight.bold)),
+                ],
+              ),
+              GestureDetector(
+                onTap: () => _scaffoldKey.currentState?.openEndDrawer(),
+                child: const CircleAvatar(
+                  radius: 20, backgroundColor: Colors.white,
+                  child: Icon(Icons.menu_open_rounded, color: Color(0xFF4A6D41)),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          Autocomplete<String>(
+            optionsBuilder: (val) => val.text.isEmpty ? const Iterable.empty() : _allSuggestions.where((opt) => opt.toLowerCase().contains(val.text.toLowerCase())),
+            onSelected: _performGlobalSearch,
+            fieldViewBuilder: (ctx, ctrl, focus, onSub) => Container(
+              padding: const EdgeInsets.symmetric(horizontal: 15),
+              decoration: BoxDecoration(color: Colors.white.withOpacity(0.15), borderRadius: BorderRadius.circular(15)),
+              child: TextField(
+                controller: ctrl, focusNode: focus, onSubmitted: _performGlobalSearch,
+                style: const TextStyle(color: Colors.white),
+                decoration: const InputDecoration(hintText: "Search tasks...", hintStyle: TextStyle(color: Colors.white60), border: InputBorder.none, icon: Icon(Icons.search, color: Colors.white70)),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildEnhancedWeatherCard() {
+    return Container(
+      margin: const EdgeInsets.symmetric(horizontal: 20, vertical: 15),
+      padding: const EdgeInsets.all(18),
+      height: 210,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(colors: _isDay ? [const Color(0xFF56CCF2), const Color(0xFF2F80ED)] : [const Color(0xFF141E30), const Color(0xFF243B55)]),
+        borderRadius: BorderRadius.circular(25),
+        boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.1), blurRadius: 15)],
+      ),
+      child: Column(
+        children: [
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: [
+              Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Text(_location ?? "Detecting...", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 14)),
+                Text(DateFormat('EEEE, dd MMM').format(DateTime.now()), style: const TextStyle(color: Colors.white70, fontSize: 10)),
+              ]),
+              IconButton(icon: Icon(_isLoadingWeather ? Icons.sync : Icons.refresh, color: Colors.white, size: 20), onPressed: _fetchWeather),
+            ],
+          ),
+          Row(
+            children: [
+              Text("$_temp°", style: const TextStyle(fontSize: 38, fontWeight: FontWeight.bold, color: Colors.white)),
+              const SizedBox(width: 12),
+              Text(_condition, style: const TextStyle(color: Colors.white, fontSize: 14)),
+              const Spacer(),
+              Icon(_isDay ? Icons.wb_sunny : Icons.nightlight_round, color: Colors.orange, size: 30),
+            ],
+          ),
+          const Spacer(),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              children: _weeklyForecast.isEmpty
+                  ? [const Text("Fetching forecast...", style: TextStyle(color: Colors.white60, fontSize: 10))]
+                  : _weeklyForecast.map((day) => GestureDetector(
+                onTap: () => _showWeatherDetails(day),
+                child: Container(
+                  margin: const EdgeInsets.only(right: 15),
+                  padding: const EdgeInsets.all(8),
+                  decoration: BoxDecoration(color: Colors.white.withOpacity(0.1), borderRadius: BorderRadius.circular(12)),
+                  child: Column(children: [
+                    Text(DateFormat('E').format(DateTime.parse(day['day'])), style: const TextStyle(color: Colors.white, fontSize: 9)),
+                    const Icon(Icons.cloud_outlined, color: Colors.white, size: 14),
+                    Text("${day['max'].round()}°", style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 10)),
+                  ]),
+                ),
+              )).toList(),
+            ),
+          )
+        ],
+      ),
+    );
+  }
+
+  void _showWeatherDetails(dynamic dayData) {
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (ctx) => Container(
+        padding: const EdgeInsets.all(25),
+        decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(35))),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text("Forecast for ${DateFormat('dd MMMM').format(DateTime.parse(dayData['day']))}", style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 20),
+            Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                _detailCol("High", "${dayData['max']}°", Icons.arrow_upward, Colors.red),
+                _detailCol("Low", "${dayData['min']}°", Icons.arrow_downward, Colors.blue),
+                _detailCol("Rain", "${dayData['rain']}%", Icons.umbrella, Colors.cyan),
+              ],
+            ),
+            const SizedBox(height: 30),
+            const Text("Agri-Tip: Best time for irrigation based on rain probability.", style: TextStyle(fontStyle: FontStyle.italic, color: Colors.grey, fontSize: 12)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _detailCol(String lab, String val, IconData icon, Color col) {
+    return Column(children: [
+      Icon(icon, color: col),
+      const SizedBox(height: 5),
+      Text(lab, style: const TextStyle(color: Colors.grey, fontSize: 12)),
+      Text(val, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 16)),
+    ]);
+  }
+
+  Widget _buildBigStoreTile() {
+    return GestureDetector(
+      onTap: () => _smoothNavigate(const FertilizerStoreScreen()),
+      child: Container(
+        height: 180, width: double.infinity, margin: const EdgeInsets.symmetric(horizontal: 20),
+        decoration: BoxDecoration(borderRadius: BorderRadius.circular(30), image: const DecorationImage(image: NetworkImage("https://images.unsplash.com/photo-1628352081506-83c43123ed6d?q=80&w=800"), fit: BoxFit.cover)),
+        child: Container(
+          decoration: BoxDecoration(borderRadius: BorderRadius.circular(30), gradient: LinearGradient(begin: Alignment.bottomCenter, colors: [Colors.black.withOpacity(0.7), Colors.transparent])),
+          padding: const EdgeInsets.all(20),
+          child: const Column(mainAxisAlignment: MainAxisAlignment.end, crossAxisAlignment: CrossAxisAlignment.start, children: [
+            Text("FERTILIZER STORE", style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900)),
+            Text("Mixed NPK, Organic & Liquid Supplies", style: TextStyle(color: Colors.white70, fontSize: 14)),
+          ]),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildBigCropsTile() {
+    final user = FirebaseAuth.instance.currentUser;
+    return StreamBuilder<QuerySnapshot>(
+      stream: FirebaseFirestore.instance.collection('products').where('farmerId', isEqualTo: user?.uid).snapshots(),
+      builder: (context, snapshot) {
+        int low = snapshot.hasData ? snapshot.data!.docs.where((doc) => (double.tryParse(doc['quantity'].toString()) ?? 0) < 10).length : 0;
+        return GestureDetector(
+          onTap: () => _smoothNavigate(const InventoryScreen(products: [])),
+          child: Container(
+            height: 180, width: double.infinity, margin: const EdgeInsets.symmetric(horizontal: 20),
+            decoration: BoxDecoration(borderRadius: BorderRadius.circular(30), image: const DecorationImage(image: NetworkImage("https://images.unsplash.com/photo-1610348725531-843dff563e2c?q=80&w=800"), fit: BoxFit.cover)),
+            child: Container(
+              decoration: BoxDecoration(borderRadius: BorderRadius.circular(30), gradient: LinearGradient(begin: Alignment.bottomCenter, colors: [const Color(0xFF4A6D41).withOpacity(0.8), Colors.transparent])),
+              padding: const EdgeInsets.all(20),
+              child: Column(mainAxisAlignment: MainAxisAlignment.end, crossAxisAlignment: CrossAxisAlignment.start, children: [
+                Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
+                  const Text("LIVE CROPS", style: TextStyle(color: Colors.white, fontSize: 24, fontWeight: FontWeight.w900)),
+                  if (low > 0) Container(padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4), decoration: BoxDecoration(color: Colors.red, borderRadius: BorderRadius.circular(10)), child: Text("$low LOW", style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold))),
+                ]),
+                const Text("Monitor fruits, veggies & growth", style: TextStyle(color: Colors.white70, fontSize: 14)),
+              ]),
+            ),
+          ),
+        );
       },
     );
   }
-}
 
-// 📍 FERTILIZER STORE SCREEN (Matches Home Style)
-class FertilizerStoreScreen extends StatelessWidget {
-  const FertilizerStoreScreen({super.key});
-
-  @override
-  Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(title: const Text("Agriculture Store", style: TextStyle(fontWeight: FontWeight.bold)), backgroundColor: const Color(0xFF4A6D41), foregroundColor: Colors.white, elevation: 0),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(25),
-        child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-          const Text("Certified Retailers", style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF2E4D26))),
-          const SizedBox(height: 20),
-          _buildStoreCard("Green Valley Agro", "2.5 km away", "Open • Closes 8 PM"),
-          _buildStoreCard("Maharashtra Fertilizer Hub", "4.1 km away", "Open • Closes 7 PM"),
-          const SizedBox(height: 35),
-          const Text("Browse Categories", style: TextStyle(fontSize: 20, fontWeight: FontWeight.w900, color: Color(0xFF2E4D26))),
-          const SizedBox(height: 20),
-          GridView.count(
-            shrinkWrap: true, physics: const NeverScrollableScrollPhysics(),
-            crossAxisCount: 2, mainAxisSpacing: 20, crossAxisSpacing: 20, childAspectRatio: 1.3,
-            children: [
-              _catCard("Organic", Icons.eco, Colors.green),
-              _catCard("Chemical", Icons.science, Colors.blue),
-              _catCard("Seeds", Icons.grain, Colors.orange),
-              _catCard("Tools", Icons.build, Colors.blueGrey),
-            ],
-          )
+  Widget _buildFarmerBottomNav() {
+    return Positioned(
+      bottom: MediaQuery.of(context).viewInsets.bottom > 0 ? -100 : 0,
+      left: 0, right: 0,
+      child: Container(
+        height: 110, padding: const EdgeInsets.only(bottom: 10),
+        child: Stack(alignment: Alignment.bottomCenter, children: [
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 15, vertical: 20), height: 75,
+            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(40), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.12), blurRadius: 30)]),
+            child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
+              _navItem(Icons.account_balance_wallet_rounded, "EXPENSES", const ExpenseTrackerScreen()),
+              _navItem(Icons.analytics_rounded, "SALES", const SalesScreen()),
+              const SizedBox(width: 65),
+              _navItem(Icons.add_box_rounded, "ADD CROP", const AddProductScreen()),
+              _navItem(Icons.list_alt_rounded, "ORDERS", const FarmerOrdersScreen()),
+            ]),
+          ),
+          Positioned(bottom: 45, child: GestureDetector(onTap: _showFeatureMenu, child: Container(height: 65, width: 65, decoration: BoxDecoration(color: const Color(0xFF4A6D41), shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 5), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.3), blurRadius: 12)]), child: const Icon(Icons.grid_view_rounded, color: Colors.white, size: 26)))),
         ]),
       ),
     );
   }
 
-  Widget _buildStoreCard(String name, String dist, String status) {
-    return Card(
-      elevation: 0,
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20), side: BorderSide(color: Colors.grey.shade200)),
-      margin: const EdgeInsets.only(bottom: 15),
-      child: ListTile(
-        contentPadding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-        leading: const CircleAvatar(backgroundColor: Color(0xFF4A6D41), child: Icon(Icons.storefront_outlined, color: Colors.white)),
-        title: Text(name, style: const TextStyle(fontWeight: FontWeight.bold)),
-        subtitle: Text("$dist • $status", style: const TextStyle(fontSize: 12, color: Colors.grey)),
-        trailing: const Icon(Icons.directions_outlined, color: Colors.blue),
+  Widget _navItem(IconData icon, String lab, Widget target) => InkWell(onTap: () => _smoothNavigate(target), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(icon, color: const Color(0xFF4A6D41), size: 24), const SizedBox(height: 4), Text(lab, style: const TextStyle(fontSize: 7, fontWeight: FontWeight.w900, color: Color(0xFF4A6D41)))]));
+
+  Widget _buildProfessionalSidebar() {
+    final user = FirebaseAuth.instance.currentUser;
+    return Drawer(
+      backgroundColor: const Color(0xFFF8FAF7),
+      shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.horizontal(left: Radius.circular(35))),
+      child: Column(
+        children: [
+          // --- PROFILE HEADER SECTION ---
+          GestureDetector(
+            onTap: () {
+              Navigator.pop(context);
+              _smoothNavigate(const ProfileScreen(role: 'farmer'));
+            },
+            child: Container(
+              padding: const EdgeInsets.only(top: 60, left: 20, right: 20, bottom: 30),
+              decoration: const BoxDecoration(
+                color: Color(0xFF4A6D41),
+                borderRadius: BorderRadius.only(bottomLeft: Radius.circular(40)),
+              ),
+              child: Row(
+                children: [
+                  const CircleAvatar(
+                      radius: 30,
+                      backgroundColor: Colors.white,
+                      child: Icon(Icons.person, size: 35, color: Color(0xFF4A6D41))),
+                  const SizedBox(width: 15),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const Text("Active Farmer",
+                            style: TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.bold,
+                                fontSize: 18)),
+                        Text(user?.email ?? "farmer@agri.com",
+                            style: const TextStyle(color: Colors.white70, fontSize: 12),
+                            overflow: TextOverflow.ellipsis),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+
+          // --- MAIN SCROLLABLE CONTENT ---
+          Expanded(
+            child: ListView(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 15),
+              children: [
+                // 1. Edit Profile
+                _sidebarItem(Icons.edit_note_rounded, "Edit Profile", onTap: () {
+                  Navigator.pop(context);
+                  _smoothNavigate(const EditProfileScreen(role: 'farmer',));
+                }),
+
+                // 2. Interactive Calendar
+                _sidebarItem(Icons.calendar_month_rounded, "Farm Calendar", onTap: () async {
+                  final DateTime? picked = await showDatePicker(
+                    context: context,
+                    initialDate: DateTime.now(),
+                    firstDate: DateTime(2024),
+                    lastDate: DateTime(2030),
+
+                    builder: (context, child) {
+                      return Theme(
+                        data: Theme.of(context).copyWith(
+                          colorScheme: const ColorScheme.light(primary: Color(0xFF4A6D41)),
+                        ),
+                        child: child!,
+                      );
+                    },
+                  );
+                  if (picked != null) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(content: Text("Selected: ${DateFormat('dd MMM yyyy').format(picked)}")));
+                  }
+                }),
+
+                // 3. Language Selection
+                _sidebarItem(Icons.translate_rounded, "Change Language", onTap: () {
+                  _showLanguagePicker();
+                }),
+
+                // 4. Notifications
+                _sidebarItem(Icons.notifications_active_outlined, "Notifications", onTap: () {
+                  // Link to your notification list screen
+                }),
+
+                // 5. Farmer Chat Section
+                _sidebarItem(Icons.chat_bubble_outline_rounded, "Expert Chat", onTap: () {
+                  // Link to Firebase Chat or Support
+                }),
+
+                // 6. Settings
+                _sidebarItem(Icons.settings_suggest_outlined, "Settings", onTap: () {
+                  // Link to General Settings
+                }),
+
+                const Divider(height: 30, thickness: 1, indent: 10, endIndent: 10),
+
+                // 7. Dark Mode Toggle
+                _sidebarItem(Icons.dark_mode_outlined, "Dark Mode",
+                    trailing: Switch(
+                        value: isDarkMode,
+                        activeColor: const Color(0xFF4A6D41),
+                        onChanged: (v) => _toggleTheme())),
+
+                // --- RETAINED: ENTER STORE ---
+                Container(
+                  margin: const EdgeInsets.symmetric(vertical: 5),
+                  decoration: BoxDecoration(
+                      color: Colors.orange.withOpacity(0.1),
+                      borderRadius: BorderRadius.circular(15)),
+                  child: _sidebarItem(Icons.storefront_rounded, "ENTER STORE",
+                      color: Colors.orange, onTap: () {
+                        Navigator.pushReplacement(context,
+                            MaterialPageRoute(builder: (c) => const CustomerMarketScreen()));
+                      }),
+                ),
+              ],
+            ),
+          ),
+
+          // --- RETAINED: LOGOUT ---
+          Padding(
+            padding: const EdgeInsets.all(20),
+            child: ListTile(
+              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+              tileColor: Colors.red.withOpacity(0.1),
+              leading: const Icon(Icons.logout, color: Colors.red),
+              title: const Text("Logout",
+                  style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+              onTap: _showLogoutDialog,
+            ),
+          ),
+        ],
       ),
     );
   }
 
-  Widget _catCard(String title, IconData icon, Color color) {
-    return Container(
-      decoration: BoxDecoration(color: color.withOpacity(0.08), borderRadius: BorderRadius.circular(25), border: Border.all(color: color.withOpacity(0.15))),
-      child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [
-        Icon(icon, color: color, size: 36),
-        const SizedBox(height: 10),
-        Text(title, style: TextStyle(fontWeight: FontWeight.w900, color: color, fontSize: 16)),
+// 📍 Helper for Language Picker
+  void _showLanguagePicker() {
+    showModalBottomSheet(
+      context: context,
+      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(30))),
+      builder: (context) => Container(
+        padding: const EdgeInsets.all(20),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Text("Select Language", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            const SizedBox(height: 15),
+            ListTile(title: const Text("English"), leading: const Icon(Icons.language), onTap: () => Navigator.pop(context)),
+            ListTile(title: const Text("Hindi (हिंदी)"), leading: const Icon(Icons.language), onTap: () => Navigator.pop(context)),
+            ListTile(title: const Text("Marathi (मराठी)"), leading: const Icon(Icons.language), onTap: () => Navigator.pop(context)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _sidebarItem(IconData icon, String lab, {Widget? trailing, Color color = const Color(0xFF4A6D41), VoidCallback? onTap}) => ListTile(leading: Icon(icon, color: color), title: Text(lab, style: TextStyle(color: color, fontWeight: FontWeight.w600)), trailing: trailing, onTap: onTap);
+
+  void _showFeatureMenu() {
+    showModalBottomSheet(context: context, backgroundColor: Colors.transparent, builder: (ctx) => Container(padding: const EdgeInsets.all(30), decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(35))), child: GridView.count(shrinkWrap: true, crossAxisCount: 3, children: [_featureIcon(Icons.inventory_2_outlined, 'Inventory', const InventoryScreen(products: [])), _featureIcon(Icons.currency_rupee, 'Market', const MarketPricesScreen()), _featureIcon(Icons.star_outline, 'Reviews', const FarmerReviewsScreen())])));
+  }
+
+  Widget _featureIcon(IconData icon, String lab, Widget target) => InkWell(onTap: () { Navigator.pop(context); _smoothNavigate(target); }, child: Column(children: [CircleAvatar(radius: 25, backgroundColor: const Color(0xFF4A6D41).withOpacity(0.1), child: Icon(icon, color: const Color(0xFF4A6D41))), const SizedBox(height: 8), Text(lab, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold))]));
+}
+
+class FertilizerStoreScreen extends StatelessWidget {
+  const FertilizerStoreScreen({super.key});
+  @override
+  Widget build(BuildContext context) {
+    return Scaffold(
+      appBar: AppBar(title: const Text("Agri Store"), backgroundColor: const Color(0xFF4A6D41)),
+      body: ListView(padding: const EdgeInsets.all(20), children: const [
+        Text("Shop by Category", style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold)),
+        SizedBox(height: 20),
+        Card(child: ListTile(leading: Icon(Icons.science), title: Text("Chemical Fertilizers (NPK)"), trailing: Icon(Icons.chevron_right))),
+        Card(child: ListTile(leading: Icon(Icons.eco), title: Text("Organic Compost"), trailing: Icon(Icons.chevron_right))),
       ]),
     );
   }
