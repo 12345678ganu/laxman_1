@@ -5,6 +5,7 @@ import 'package:intl/intl.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import '../translations.dart';
 
 enum FilterType { month, year, custom }
 enum TransactionTypeFilter { all, income, expense }
@@ -70,23 +71,34 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
       context: context,
       builder: (ctx) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-        title: const Row(
+        title: Row(
           children: [
-            Icon(Icons.notification_important, color: Color(0xFF4A6D41)),
-            SizedBox(width: 10),
-            Text("Daily Reminder"),
+            const Icon(Icons.notification_important, color: Color(0xFF4A6D41)),
+            const SizedBox(width: 10),
+            Text(AppTranslations.translate(context, 'daily_reminder')),
           ],
         ),
-        content: const Text("Namaste! You haven't added any farming records for today. Would you like to add one now?"),
+        content: Text(
+          AppTranslations.translate(context, 'daily_reminder_message'),
+        ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("LATER", style: TextStyle(color: Colors.grey))),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(
+              AppTranslations.translate(context, 'later').toUpperCase(),
+              style: const TextStyle(color: Colors.grey),
+            ),
+          ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF4A6D41)),
             onPressed: () {
               Navigator.pop(ctx);
               _showAddDialog();
             },
-            child: const Text("ADD NOW", style: TextStyle(color: Colors.white)),
+            child: Text(
+              AppTranslations.translate(context, 'add_now').toUpperCase(),
+              style: const TextStyle(color: Colors.white),
+            ),
           ),
         ],
       ),
@@ -107,6 +119,7 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
 
   Future<void> _exportAndSharePDF(List<DocumentSnapshot> docs, String farmerName, double totalIn, double totalOut) async {
     final pdf = pw.Document();
+    final lang = Localizations.localeOf(context).languageCode;
     final net = totalIn - totalOut;
     final isProfit = net >= 0;
 
@@ -120,13 +133,25 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
             child: pw.Row(
               mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
               children: [
-                pw.Text("Farming Financial Report", style: pw.TextStyle(fontSize: 20, fontWeight: pw.FontWeight.bold)),
+                pw.Text(
+                  AppTranslations.translateForLocale(
+                    lang,
+                    'farming_financial_report',
+                  ),
+                  style: pw.TextStyle(
+                    fontSize: 20,
+                    fontWeight: pw.FontWeight.bold,
+                  ),
+                ),
                 pw.Text(DateFormat('dd/MM/yyyy').format(DateTime.now())),
               ],
             ),
           ),
           pw.SizedBox(height: 10),
-          pw.Text("Farmer Name: $farmerName", style: pw.TextStyle(fontSize: 14)),
+          pw.Text(
+            '${AppTranslations.translateForLocale(lang, 'farmer_name')}: $farmerName',
+            style: pw.TextStyle(fontSize: 14),
+          ),
           pw.Divider(),
           pw.SizedBox(height: 20),
 
@@ -134,17 +159,27 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
             headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: PdfColors.white),
             headerDecoration: const pw.BoxDecoration(color: PdfColors.green800),
             cellAlignment: pw.Alignment.centerLeft,
-            headers: ['Date', 'Type', 'Category', 'Amount', 'Status'],
+            headers: [
+              AppTranslations.translateForLocale(lang, 'date_label'),
+              AppTranslations.translateForLocale(lang, 'type'),
+              AppTranslations.translateForLocale(lang, 'crop_type'),
+              AppTranslations.translateForLocale(lang, 'amount'),
+              AppTranslations.translateForLocale(lang, 'status'),
+            ],
             data: docs.map((doc) {
               final data = doc.data() as Map<String, dynamic>;
               final date = (data['timestamp'] as Timestamp).toDate();
               final bool isDeleted = data['isDeleted'] ?? false;
               return [
                 DateFormat('dd/MM/yy').format(date),
-                data['isIncome'] ? 'Income' : 'Expense',
+                data['isIncome']
+                    ? AppTranslations.translateForLocale(lang, 'income')
+                    : AppTranslations.translateForLocale(lang, 'expense'),
                 data['category'].toString().toUpperCase(),
                 "INR ${data['amount']}",
-                isDeleted ? "DELETED (${data['deleteReason']})" : "ACTIVE"
+                isDeleted
+                    ? '${AppTranslations.translateForLocale(lang, 'deleted').toUpperCase()} (${data['deleteReason']})'
+                    : AppTranslations.translateForLocale(lang, 'active')
               ];
             }).toList(),
           ),
@@ -156,21 +191,30 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
             child: pw.Column(
               crossAxisAlignment: pw.CrossAxisAlignment.start,
               children: [
-                pw.Text("Summary (Active Records Only):", style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
+                pw.Text(
+                  AppTranslations.translateForLocale(
+                    lang,
+                    'summary_active_records',
+                  ),
+                  style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                ),
                 pw.SizedBox(height: 5),
                 pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-                  pw.Text("Total Income:"),
+                  pw.Text(AppTranslations.translateForLocale(lang, 'total_income')),
                   pw.Text("INR ${totalIn.toStringAsFixed(2)}", style: pw.TextStyle(color: PdfColors.green)),
                 ]),
                 pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-                  pw.Text("Total Expense:"),
+                  pw.Text(AppTranslations.translateForLocale(lang, 'total_expense')),
                   pw.Text("INR ${totalOut.toStringAsFixed(2)}", style: pw.TextStyle(color: PdfColors.red)),
                 ]),
                 pw.Divider(),
                 pw.Row(mainAxisAlignment: pw.MainAxisAlignment.spaceBetween, children: [
-                  pw.Text("Final Balance:", style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
                   pw.Text(
-                    "INR ${net.abs().toStringAsFixed(2)} ${isProfit ? '(Profit)' : '(Loss)'}",
+                    AppTranslations.translateForLocale(lang, 'final_balance'),
+                    style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                  ),
+                  pw.Text(
+                    'INR ${net.abs().toStringAsFixed(2)} ${isProfit ? '(${AppTranslations.translateForLocale(lang, 'profit')})' : '(${AppTranslations.translateForLocale(lang, 'loss')})'}',
                     style: pw.TextStyle(fontWeight: pw.FontWeight.bold, color: isProfit ? PdfColors.green : PdfColors.red),
                   ),
                 ]),
@@ -179,7 +223,13 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
           ),
           pw.Footer(
             padding: const pw.EdgeInsets.only(top: 20),
-            trailing: pw.Text("Generated via Farm Expense Tracker", style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey)),
+            trailing: pw.Text(
+              AppTranslations.translateForLocale(
+                lang,
+                'generated_via_expense_tracker',
+              ),
+              style: const pw.TextStyle(fontSize: 10, color: PdfColors.grey),
+            ),
           ),
         ],
       ),
@@ -208,7 +258,9 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
     return StreamBuilder<DocumentSnapshot>(
       stream: _firestore.collection('users').doc(_user?.email).snapshots(),
       builder: (context, userSnapshot) {
-        String farmerName = userSnapshot.data?.data() != null ? userSnapshot.data!['name'] : "Farmer";
+        String farmerName = userSnapshot.data?.data() != null
+            ? userSnapshot.data!['name']
+            : AppTranslations.translate(context, 'farmer_label');
 
         return StreamBuilder<QuerySnapshot>(
           stream: _firestore.collection('users').doc(_user?.email).collection('transactions').orderBy('timestamp', descending: true).snapshots(),
@@ -256,10 +308,24 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
                   controller: _searchController,
                   autofocus: true,
                   style: const TextStyle(color: Colors.white),
-                  decoration: const InputDecoration(hintText: "Search category or items...", hintStyle: TextStyle(color: Colors.white70), border: InputBorder.none),
+                  decoration: InputDecoration(
+                    hintText: AppTranslations.translate(
+                      context,
+                      'search_category_or_items',
+                    ),
+                    hintStyle: const TextStyle(color: Colors.white70),
+                    border: InputBorder.none,
+                  ),
                   onChanged: (val) => setState(() => _searchQuery = val),
                 )
-                    : Text(_isSelectionMode ? "${_selectedIds.length} Selected" : "Farming Accounts"),
+                    : Text(
+                        _isSelectionMode
+                            ? '${_selectedIds.length} ${AppTranslations.translate(context, 'selected')}'
+                            : AppTranslations.translate(
+                                context,
+                                'farming_accounts',
+                              ),
+                      ),
                 actions: [
                   if (_isSelectionMode)
                     IconButton(icon: const Icon(Icons.delete), onPressed: _confirmBatchDeletion)
@@ -267,7 +333,10 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
                     if (_typeFilter != TransactionTypeFilter.all || _searchQuery.isNotEmpty || _activeFilter != FilterType.month)
                       IconButton(
                           icon: const Icon(Icons.rotate_left),
-                          tooltip: "Reset Filters",
+                          tooltip: AppTranslations.translate(
+                            context,
+                            'reset_filters',
+                          ),
                           onPressed: _resetAllFilters
                       ),
                     IconButton(
@@ -297,13 +366,22 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
                       padding: const EdgeInsets.only(top: 8),
                       child: ActionChip(
                         avatar: const Icon(Icons.clear, size: 16),
-                        label: Text("Showing: ${_typeFilter == TransactionTypeFilter.income ? 'Incomes Only' : 'Expenses Only'}"),
+                        label: Text(
+                          '${AppTranslations.translate(context, 'showing')}: ${_typeFilter == TransactionTypeFilter.income ? AppTranslations.translate(context, 'incomes_only') : AppTranslations.translate(context, 'expenses_only')}',
+                        ),
                         onPressed: () => setState(() => _typeFilter = TransactionTypeFilter.all),
                       ),
                     ),
                   Expanded(
                     child: filteredDocs.isEmpty
-                        ? const Center(child: Text("No records found"))
+                        ? Center(
+                            child: Text(
+                              AppTranslations.translate(
+                                context,
+                                'no_records_found',
+                              ),
+                            ),
+                          )
                         : ListView.builder(
                       itemCount: filteredDocs.length,
                       itemBuilder: (context, index) {
@@ -347,20 +425,28 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: const Text("Delete Record?"),
+        title: Text(AppTranslations.translate(context, 'delete_record')),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text("This will be marked as deleted in your history. Please provide a reason:"),
+            Text(
+              AppTranslations.translate(context, 'delete_record_message'),
+            ),
             const SizedBox(height: 10),
             TextField(
               controller: _deleteReasonController,
-              decoration: const InputDecoration(labelText: "Reason (Required)", border: OutlineInputBorder()),
+              decoration: InputDecoration(
+                labelText: AppTranslations.translate(context, 'reason_required'),
+                border: const OutlineInputBorder(),
+              ),
             ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("CANCEL")),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(AppTranslations.translate(context, 'cancel').toUpperCase()),
+          ),
           ElevatedButton(
             onPressed: () {
               if (_deleteReasonController.text.trim().isEmpty) return;
@@ -368,7 +454,10 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
               Navigator.pop(ctx);
             },
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text("DELETE", style: TextStyle(color: Colors.white)),
+            child: Text(
+              AppTranslations.translate(context, 'delete').toUpperCase(),
+              style: const TextStyle(color: Colors.white),
+            ),
           ),
         ],
       ),
@@ -380,20 +469,30 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
     showDialog(
       context: context,
       builder: (ctx) => AlertDialog(
-        title: Text("Delete ${_selectedIds.length} Records?"),
+        title: Text(
+          '${AppTranslations.translate(context, 'delete_records')} ${_selectedIds.length}?',
+        ),
         content: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text("Provide a reason for deleting these records:"),
+            Text(
+              AppTranslations.translate(context, 'delete_records_message'),
+            ),
             const SizedBox(height: 10),
             TextField(
               controller: _deleteReasonController,
-              decoration: const InputDecoration(labelText: "Reason", border: OutlineInputBorder()),
+              decoration: InputDecoration(
+                labelText: AppTranslations.translate(context, 'reason_label'),
+                border: const OutlineInputBorder(),
+              ),
             ),
           ],
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text("CANCEL")),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: Text(AppTranslations.translate(context, 'cancel').toUpperCase()),
+          ),
           ElevatedButton(
             onPressed: () {
               if (_deleteReasonController.text.trim().isEmpty) return;
@@ -401,7 +500,10 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
               Navigator.pop(ctx);
             },
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text("DELETE ALL", style: TextStyle(color: Colors.white)),
+            child: Text(
+              AppTranslations.translate(context, 'delete_all').toUpperCase(),
+              style: const TextStyle(color: Colors.white),
+            ),
           ),
         ],
       ),
@@ -432,7 +534,14 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
       children: [
         CircleAvatar(backgroundColor: const Color(0xFF4A6D41), child: Text(name.isNotEmpty ? name[0].toUpperCase() : "F", style: const TextStyle(color: Colors.white))),
         const SizedBox(width: 12),
-        Text("Namaste, $name!", style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold, color: Color(0xFF4A6D41))),
+        Text(
+          '${AppTranslations.translate(context, 'welcome')} $name!',
+          style: const TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.bold,
+            color: Color(0xFF4A6D41),
+          ),
+        ),
       ],
     ),
   );
@@ -452,18 +561,33 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
           Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
             GestureDetector(
               onTap: () => setState(() => _typeFilter = TransactionTypeFilter.income),
-              child: _cardSub("Income", inVal, Colors.green, _typeFilter == TransactionTypeFilter.income),
+              child: _cardSub(
+                AppTranslations.translate(context, 'income'),
+                inVal,
+                Colors.green,
+                _typeFilter == TransactionTypeFilter.income,
+              ),
             ),
             GestureDetector(
               onTap: () => setState(() => _typeFilter = TransactionTypeFilter.expense),
-              child: _cardSub("Expense", outVal, Colors.red, _typeFilter == TransactionTypeFilter.expense),
+              child: _cardSub(
+                AppTranslations.translate(context, 'expense'),
+                outVal,
+                Colors.red,
+                _typeFilter == TransactionTypeFilter.expense,
+              ),
             ),
           ]),
           const Divider(height: 30),
           GestureDetector(
             onTap: () => setState(() => _typeFilter = TransactionTypeFilter.all),
             child: Row(mainAxisAlignment: MainAxisAlignment.spaceBetween, children: [
-              Text(isProfit ? "IN PROFIT" : "IN LOSS", style: TextStyle(color: isProfit ? Colors.green : Colors.red, fontWeight: FontWeight.w900, letterSpacing: 1.2)),
+              Text(
+                isProfit
+                    ? AppTranslations.translate(context, 'in_profit')
+                    : AppTranslations.translate(context, 'in_loss'),
+                style: TextStyle(color: isProfit ? Colors.green : Colors.red, fontWeight: FontWeight.w900, letterSpacing: 1.2),
+              ),
               Text("₹${net.abs().toStringAsFixed(2)}", style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold, color: isProfit ? Colors.green : Colors.red)),
             ]),
           ),
@@ -493,9 +617,9 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
       padding: const EdgeInsets.symmetric(horizontal: 15, vertical: 10),
       child: Row(
         children: [
-          _filterBtn("Month", FilterType.month),
-          _filterBtn("Year", FilterType.year),
-          _filterBtn("Custom", FilterType.custom),
+          _filterBtn(AppTranslations.translate(context, 'month'), FilterType.month),
+          _filterBtn(AppTranslations.translate(context, 'year'), FilterType.year),
+          _filterBtn(AppTranslations.translate(context, 'custom'), FilterType.custom),
         ],
       ),
     );
@@ -541,7 +665,10 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
           ),
         ),
         title: Text(
-            data['category'].toString().toUpperCase(),
+            AppTranslations.translate(
+              context,
+              data['category'].toString(),
+            ).toUpperCase(),
             style: TextStyle(
               fontWeight: FontWeight.bold, 
               fontSize: 13, 
@@ -553,7 +680,11 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
             Text(data['title'], style: TextStyle(color: Colors.black87, fontSize: 14, decoration: isDeleted ? TextDecoration.lineThrough : null)),
-            if (isDeleted) Text("Reason: ${data['deleteReason']}", style: const TextStyle(color: Colors.red, fontSize: 11, fontWeight: FontWeight.bold)),
+            if (isDeleted)
+              Text(
+                '${AppTranslations.translate(context, 'reason_label')}: ${data['deleteReason']}',
+                style: const TextStyle(color: Colors.red, fontSize: 11, fontWeight: FontWeight.bold),
+              ),
             Text(formattedDate, style: const TextStyle(color: Colors.grey, fontSize: 11)),
           ],
         ),
@@ -594,19 +725,21 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text(incomeMode ? "Add New Income" : "Add New Expense",
+              Text(incomeMode
+                  ? AppTranslations.translate(context, 'add_new_income')
+                  : AppTranslations.translate(context, 'add_new_expense'),
                   style: TextStyle(fontWeight: FontWeight.bold, fontSize: 18, color: incomeMode ? Colors.green[900] : Colors.red[900])),
               const SizedBox(height: 15),
               Row(mainAxisAlignment: MainAxisAlignment.center, children: [
                 ChoiceChip(
-                    label: const Text("Expense"),
+                    label: Text(AppTranslations.translate(context, 'expense')),
                     selected: !incomeMode,
                     selectedColor: Colors.red[200],
                     onSelected: (s) => setModalState(() { incomeMode = false; cat = null; })
                 ),
                 const SizedBox(width: 20),
                 ChoiceChip(
-                    label: const Text("Income"),
+                    label: Text(AppTranslations.translate(context, 'income')),
                     selected: incomeMode,
                     selectedColor: Colors.green[200],
                     onSelected: (s) => setModalState(() { incomeMode = true; cat = null; })
@@ -629,31 +762,71 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
                   child: Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      Text("Date: ${DateFormat('dd/MM/yyyy').format(selectedDate)}"),
+                      Text(
+                        '${AppTranslations.translate(context, 'date_label')}: ${DateFormat('dd/MM/yyyy').format(selectedDate)}',
+                      ),
                       const Icon(Icons.calendar_today, size: 18),
                     ],
                   ),
                 ),
               ),
               const SizedBox(height: 12),
-              TextField(controller: _amountController, keyboardType: TextInputType.number, decoration: const InputDecoration(labelText: "Amount (₹)", border: OutlineInputBorder(), fillColor: Colors.white, filled: true)),
+              TextField(
+                controller: _amountController,
+                keyboardType: TextInputType.number,
+                decoration: InputDecoration(
+                  labelText: AppTranslations.translate(context, 'amount'),
+                  border: const OutlineInputBorder(),
+                  fillColor: Colors.white,
+                  filled: true,
+                ),
+              ),
               const SizedBox(height: 12),
               DropdownButtonFormField<String>(
                 value: cat,
-                hint: const Text("Select Category"),
+                hint: Text(AppTranslations.translate(context, 'select_category')),
                 decoration: const InputDecoration(border: OutlineInputBorder(), fillColor: Colors.white, filled: true),
-                items: (incomeMode ? _incomeCategories : _expenseCategories).map((c) => DropdownMenuItem(value: c, child: Text(c.toUpperCase()))).toList(),
+                items: (incomeMode ? _incomeCategories : _expenseCategories)
+                    .map(
+                      (c) => DropdownMenuItem(
+                        value: c,
+                        child: Text(
+                          AppTranslations.translate(context, c).toUpperCase(),
+                        ),
+                      ),
+                    )
+                    .toList(),
                 onChanged: (v) => setModalState(() => cat = v),
               ),
               if (cat == 'other') ...[
                 const SizedBox(height: 12),
                 TextField(
                     controller: _otherCategoryController,
-                    decoration: const InputDecoration(labelText: "Type Category Name", hintText: "e.g. Dairy, Poultry, etc.", border: OutlineInputBorder(), fillColor: Colors.white, filled: true)
+                    decoration: InputDecoration(
+                      labelText: AppTranslations.translate(
+                        context,
+                        'type_category_name',
+                      ),
+                      hintText: AppTranslations.translate(
+                        context,
+                        'category_hint_example',
+                      ),
+                      border: const OutlineInputBorder(),
+                      fillColor: Colors.white,
+                      filled: true,
+                    )
                 ),
               ],
               const SizedBox(height: 12),
-              TextField(controller: _titleController, decoration: const InputDecoration(labelText: "Description", border: OutlineInputBorder(), fillColor: Colors.white, filled: true)),
+              TextField(
+                controller: _titleController,
+                decoration: InputDecoration(
+                  labelText: AppTranslations.translate(context, 'description'),
+                  border: const OutlineInputBorder(),
+                  fillColor: Colors.white,
+                  filled: true,
+                ),
+              ),
               const SizedBox(height: 20),
               ElevatedButton(
                 onPressed: () async {
@@ -678,7 +851,11 @@ class _ExpenseTrackerScreenState extends State<ExpenseTrackerScreen> {
                     minimumSize: const Size(double.infinity, 50),
                     shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(10))
                 ),
-                child: const Text("SAVE RECORD", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
+                child: Text(
+                  AppTranslations.translate(context, 'save_record')
+                      .toUpperCase(),
+                  style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold),
+                ),
               ),
             ],
           ),

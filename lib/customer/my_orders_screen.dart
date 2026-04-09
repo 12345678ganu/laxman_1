@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import '../translations.dart';
 
 class MyOrdersScreen extends StatelessWidget {
   const MyOrdersScreen({super.key});
@@ -14,7 +15,11 @@ class MyOrdersScreen extends StatelessWidget {
   void _makeCall(String? phoneNumber, BuildContext context) async {
     if (phoneNumber == null || phoneNumber.toString().isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Phone number not available")),
+        SnackBar(
+          content: Text(
+            AppTranslations.translate(context, 'phone_number_not_available'),
+          ),
+        ),
       );
       return;
     }
@@ -27,7 +32,11 @@ class MyOrdersScreen extends StatelessWidget {
       }
     } catch (e) {
       ScaffoldMessenger.of(context).showSnackBar(
-        const SnackBar(content: Text("Could not open dialer")),
+        SnackBar(
+          content: Text(
+            AppTranslations.translate(context, 'could_not_open_dialer'),
+          ),
+        ),
       );
     }
   }
@@ -38,12 +47,17 @@ class MyOrdersScreen extends StatelessWidget {
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-        title: const Text("Logout Confirmation"),
-        content: const Text("Are you sure you want to logout from your account?"),
+        title: Text(AppTranslations.translate(context, 'logout_confirmation')),
+        content: Text(
+          AppTranslations.translate(context, 'logout_account_confirm'),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
-            child: const Text("Cancel", style: TextStyle(color: Colors.grey)),
+            child: Text(
+              AppTranslations.translate(context, 'cancel'),
+              style: const TextStyle(color: Colors.grey),
+            ),
           ),
           ElevatedButton(
             onPressed: () async {
@@ -53,144 +67,420 @@ class MyOrdersScreen extends StatelessWidget {
               }
             },
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red),
-            child: const Text("Logout", style: TextStyle(color: Colors.white)),
+            child: Text(
+              AppTranslations.translate(context, 'logout'),
+              style: const TextStyle(color: Colors.white),
+            ),
           ),
         ],
       ),
     );
   }
 
-  // 📍 3. Generate Detailed Invoice PDF (Fixed Table Order & Type Casting)
-  Future<void> _generateInvoice(Map<String, dynamic> order, String docId) async {
+  double _toDouble(dynamic value) {
+    if (value is num) return value.toDouble();
+    return double.tryParse(value?.toString() ?? '0') ?? 0.0;
+  }
+
+  int _toInt(dynamic value) {
+    if (value is int) return value;
+    if (value is num) return value.toInt();
+    return int.tryParse(value?.toString() ?? '0') ?? 0;
+  }
+
+  String _toText(dynamic value, {String fallback = 'N/A'}) {
+    final text = value?.toString().trim() ?? '';
+    return text.isEmpty ? fallback : text;
+  }
+
+  List<Map<String, dynamic>> _orderItems(Map<String, dynamic> order) {
+    final rawItems = order['items'] as List? ?? [];
+    return rawItems
+        .map((item) => Map<String, dynamic>.from(item as Map))
+        .toList();
+  }
+
+  List<Map<String, dynamic>> _sellerProfiles(Map<String, dynamic> order) {
+    final rawSellers = order['sellers'] as List? ?? [];
+    if (rawSellers.isNotEmpty) {
+      return rawSellers
+          .map((seller) => Map<String, dynamic>.from(seller as Map))
+          .toList();
+    }
+
+    final sellers = <String, Map<String, dynamic>>{};
+    for (final item in _orderItems(order)) {
+      final sellerEmail = _toText(item['farmerEmail'], fallback: '');
+      final sellerKey = sellerEmail.isEmpty ? _toText(item['farmerName']) : sellerEmail;
+      sellers.putIfAbsent(sellerKey, () {
+        return {
+          'farmerEmail': sellerEmail,
+          'farmerName': _toText(item['farmerName'], fallback: AppTranslations.translateForLocale('en', 'farmer_badge')),
+          'farmerPhone': _toText(item['farmerPhone'], fallback: 'N/A'),
+          'farmerAddress': _toText(item['farmerAddress'], fallback: 'N/A'),
+          'deliveryCharge': _toDouble(item['deliveryCharge']),
+          'isDeliveryAvailable': item['isDeliveryAvailable'] ?? false,
+        };
+      });
+    }
+
+    return sellers.values.toList();
+  }
+
+  Map<String, dynamic> _customerProfile(Map<String, dynamic> order) {
+    return {
+      'customerName': _toText(
+        order['customerName'],
+        fallback: AppTranslations.translateForLocale('en', 'customer'),
+      ),
+      'customerPhone': _toText(order['customerPhone'], fallback: 'N/A'),
+      'customerAddress': _toText(
+        order['deliveryAddress'] ?? order['customerAddress'],
+        fallback: 'N/A',
+      ),
+    };
+  }
+
+  bool _isDeliveredStatus(String status) {
+    final normalized = status.toLowerCase();
+    return normalized == 'delivered' ||
+        normalized == 'received' ||
+        normalized == 'completed';
+  }
+
+  String _invoiceDeliveryText(
+    Map<String, dynamic> order,
+    Map<String, dynamic> item,
+    Set<String> processedSellers,
+  ) {
+    final sellerKey = _toText(
+      item['farmerEmail'],
+      fallback: _toText(item['farmerName'], fallback: 'seller'),
+    );
+    final rawCharge = _toDouble(item['deliveryCharge']);
+    final appliedCharge = item.containsKey('deliveryChargeApplied')
+        ? _toDouble(item['deliveryChargeApplied'])
+        : (!processedSellers.contains(sellerKey) ? rawCharge : 0.0);
+
+    processedSellers.add(sellerKey);
+
+    if (appliedCharge > 0) {
+      return "Rs ${appliedCharge.toStringAsFixed(2)}";
+    }
+    if (rawCharge > 0) {
+      return "Included";
+    }
+    if (_isDeliveredStatus(_toText(order['status'], fallback: ''))) {
+      return "Delivered";
+    }
+    return "Pickup";
+  }
+
+  void _callSellerAction(BuildContext context, Map<String, dynamic> order) {
+    final sellers = _sellerProfiles(order);
+    if (sellers.length == 1) {
+      _makeCall(sellers.first['farmerPhone']?.toString(), context);
+      return;
+    }
+    _viewSellerProfile(context, order);
+  }
+
+  Future<void> _generateInvoice(
+    BuildContext context,
+    Map<String, dynamic> order,
+    String docId,
+  ) async {
     final pdf = pw.Document();
+    final lang = Localizations.localeOf(context).languageCode;
     final date = order['timestamp'] != null
         ? (order['timestamp'] as Timestamp).toDate()
         : DateTime.now();
+    final sellers = _sellerProfiles(order);
+    final customer = _customerProfile(order);
+    final items = _orderItems(order);
+    final processedSellers = <String>{};
 
     pdf.addPage(
-      pw.Page(
+      pw.MultiPage(
         pageFormat: PdfPageFormat.a4,
-        build: (pw.Context context) => pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            pw.Center(child: pw.Text("TAX INVOICE", style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold))),
-            pw.SizedBox(height: 20),
-
-            pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              crossAxisAlignment: pw.CrossAxisAlignment.start,
-              children: [
-                pw.Expanded(
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text("SOLD BY (Seller):", style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-                      pw.Text(order['farmerName']?.toString() ?? 'Verified Farmer'),
-                      pw.Text("Phone: ${order['farmerPhone']?.toString() ?? 'N/A'}"),
-                    ],
-                  ),
-                ),
-                pw.Expanded(
-                  child: pw.Column(
-                    crossAxisAlignment: pw.CrossAxisAlignment.start,
-                    children: [
-                      pw.Text("BILL TO (Customer):", style: pw.TextStyle(fontWeight: pw.FontWeight.bold)),
-                      pw.Text(order['customerName']?.toString() ?? 'Customer'),
-                      pw.Text("Phone: ${order['customerPhone']?.toString() ?? 'N/A'}"),
-                      pw.Container(width: 150, child: pw.Text("Addr: ${order['deliveryAddress']?.toString() ?? 'N/A'}", style: const pw.TextStyle(fontSize: 9))),
-                    ],
-                  ),
-                ),
-              ],
-            ),
-            pw.SizedBox(height: 15),
-            pw.Divider(),
-
-            pw.Row(
-              mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
-              children: [
-                pw.Text("Order ID: #$docId"),
-                pw.Text("Date: ${DateFormat('dd-MM-yyyy').format(date)}"),
-              ],
-            ),
-            pw.SizedBox(height: 15),
-
-            pw.TableHelper.fromTextArray(
-              headers: ['Sr.', 'Product', 'Farmer', 'Price', 'Delivery', 'Qty', 'Total'],
-              headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10),
-              cellStyle: const pw.TextStyle(fontSize: 9),
-              data: List.generate((order['items'] as List).length, (index) {
-                var item = order['items'][index];
-                double price = double.tryParse(item['price']?.toString() ?? '0') ?? 0.0;
-                int qty = int.tryParse(item['cartQty']?.toString() ?? '1') ?? 1;
-                double delFee = double.tryParse(order['deliveryCharges']?.toString() ?? '0') ?? 0.0;
-
-                return [
-                  "${index + 1}",
-                  item['name']?.toString() ?? 'N/A',
-                  order['farmerName']?.toString() ?? "N/A",
-                  "Rs ${price.toStringAsFixed(2)}",
-                  "Rs ${delFee.toStringAsFixed(2)}",
-                  "$qty",
-                  "Rs ${(price * qty).toStringAsFixed(2)}"
-                ];
-              }),
-            ),
-
-            pw.SizedBox(height: 20),
-
-            pw.Align(
-              alignment: pw.Alignment.centerRight,
-              child: pw.Column(
-                crossAxisAlignment: pw.CrossAxisAlignment.end,
-                children: [
-                  pw.Text("Subtotal: Rs ${order['subtotal']?.toString() ?? '0'}"),
-                  pw.Text("Delivery Charges: Rs ${order['deliveryCharges']?.toString() ?? '0'}"),
-                  pw.Container(width: 100, child: pw.Divider()),
-                  pw.Text("Total Amount: Rs ${order['totalAmount']?.toString() ?? '0'}",
-                      style: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 16)),
-                ],
+        build: (pw.Context context) => [
+          pw.Center(
+            child: pw.Text(
+              AppTranslations.translateForLocale(lang, 'tax_invoice'),
+              style: pw.TextStyle(
+                fontSize: 22,
+                fontWeight: pw.FontWeight.bold,
               ),
             ),
-          ],
-        ),
+          ),
+          pw.SizedBox(height: 20),
+          pw.Row(
+            crossAxisAlignment: pw.CrossAxisAlignment.start,
+            children: [
+              pw.Expanded(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      AppTranslations.translateForLocale(lang, 'sold_by_seller'),
+                      style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                    ),
+                    pw.SizedBox(height: 6),
+                    ...sellers.map(
+                      (seller) => pw.Padding(
+                        padding: const pw.EdgeInsets.only(bottom: 10),
+                        child: pw.Column(
+                          crossAxisAlignment: pw.CrossAxisAlignment.start,
+                          children: [
+                            pw.Text(
+                              _toText(
+                                seller['farmerName'],
+                                fallback: AppTranslations.translateForLocale(
+                                  lang,
+                                  'farmer_badge',
+                                ),
+                              ),
+                              style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                            ),
+                            pw.Text(
+                              '${AppTranslations.translateForLocale(lang, 'phone')}: ${_toText(seller['farmerPhone'])}',
+                            ),
+                            pw.Text(
+                              'Email: ${_toText(seller['farmerEmail'])}',
+                              style: const pw.TextStyle(fontSize: 9),
+                            ),
+                            pw.Text(
+                              '${AppTranslations.translateForLocale(lang, 'address_short')}: ${_toText(seller['farmerAddress'])}',
+                              style: const pw.TextStyle(fontSize: 9),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              pw.SizedBox(width: 24),
+              pw.Expanded(
+                child: pw.Column(
+                  crossAxisAlignment: pw.CrossAxisAlignment.start,
+                  children: [
+                    pw.Text(
+                      AppTranslations.translateForLocale(lang, 'bill_to_customer'),
+                      style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                    ),
+                    pw.SizedBox(height: 6),
+                    pw.Text(
+                      _toText(
+                        customer['customerName'],
+                        fallback: AppTranslations.translateForLocale(
+                          lang,
+                          'customer',
+                        ),
+                      ),
+                      style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                    ),
+                    pw.Text(
+                      '${AppTranslations.translateForLocale(lang, 'phone')}: ${_toText(customer['customerPhone'])}',
+                    ),
+                    pw.Text(
+                      'Email: ${_toText(order['customerEmail'])}',
+                      style: const pw.TextStyle(fontSize: 9),
+                    ),
+                    pw.Text(
+                      '${AppTranslations.translateForLocale(lang, 'address_short')}: ${_toText(customer['customerAddress'])}',
+                      style: const pw.TextStyle(fontSize: 9),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 12),
+          pw.Divider(),
+          pw.Row(
+            mainAxisAlignment: pw.MainAxisAlignment.spaceBetween,
+            children: [
+              pw.Text(
+                '${AppTranslations.translateForLocale(lang, 'order_id')}: #$docId',
+              ),
+              pw.Text(
+                '${AppTranslations.translateForLocale(lang, 'date_label')}: ${DateFormat('dd-MM-yyyy').format(date)}',
+              ),
+            ],
+          ),
+          pw.SizedBox(height: 15),
+          pw.TableHelper.fromTextArray(
+            headers: [
+              AppTranslations.translateForLocale(lang, 'sr_no'),
+              AppTranslations.translateForLocale(lang, 'product'),
+              AppTranslations.translateForLocale(lang, 'farmer_label'),
+              AppTranslations.translateForLocale(lang, 'price'),
+              AppTranslations.translateForLocale(lang, 'delivery_label'),
+              AppTranslations.translateForLocale(lang, 'qty'),
+              AppTranslations.translateForLocale(lang, 'total_amount'),
+            ],
+            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10),
+            cellStyle: const pw.TextStyle(fontSize: 9),
+            data: List.generate(items.length, (index) {
+              final item = items[index];
+              final price = _toDouble(item['price']);
+              final qty = _toInt(item['cartQty']);
+
+              return [
+                "${index + 1}",
+                _toText(item['name']),
+                _toText(item['farmerName']),
+                "Rs ${price.toStringAsFixed(2)}",
+                _invoiceDeliveryText(order, item, processedSellers),
+                "$qty",
+                "Rs ${(price * qty).toStringAsFixed(2)}",
+              ];
+            }),
+          ),
+          pw.SizedBox(height: 20),
+          pw.Align(
+            alignment: pw.Alignment.centerRight,
+            child: pw.Column(
+              crossAxisAlignment: pw.CrossAxisAlignment.end,
+              children: [
+                pw.Text(
+                  '${AppTranslations.translateForLocale(lang, 'subtotal_label')}: Rs ${_toDouble(order['subtotal']).toStringAsFixed(2)}',
+                ),
+                pw.Text(
+                  '${AppTranslations.translateForLocale(lang, 'delivery_charges')}: Rs ${_toDouble(order['deliveryCharges']).toStringAsFixed(2)}',
+                ),
+                pw.Container(width: 100, child: pw.Divider()),
+                pw.Text(
+                  '${AppTranslations.translateForLocale(lang, 'total_amount')}: Rs ${_toDouble(order['totalAmount']).toStringAsFixed(2)}',
+                  style: pw.TextStyle(
+                    fontWeight: pw.FontWeight.bold,
+                    fontSize: 16,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ),
     );
 
-    await Printing.layoutPdf(onLayout: (PdfPageFormat format) async => pdf.save());
+    await Printing.layoutPdf(
+      onLayout: (PdfPageFormat format) async => pdf.save(),
+    );
   }
 
-  // 📍 4. View Seller Dialog (Fixed empty info)
   void _viewSellerProfile(BuildContext context, Map<String, dynamic> order) {
+    final sellers = _sellerProfiles(order);
+
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-        title: const Text("Seller Information"),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const CircleAvatar(
-              radius: 35,
-              backgroundColor: Color(0xFF4A6D41),
-              child: Icon(Icons.storefront, color: Colors.white, size: 35),
+        title: Text(AppTranslations.translate(context, 'seller_information')),
+        content: SizedBox(
+          width: 420,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: sellers.map((seller) {
+                return Container(
+                  margin: const EdgeInsets.only(bottom: 12),
+                  padding: const EdgeInsets.all(14),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF7FAF7),
+                    borderRadius: BorderRadius.circular(14),
+                    border: Border.all(color: const Color(0xFFDCE7DD)),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Row(
+                        children: [
+                          const CircleAvatar(
+                            radius: 24,
+                            backgroundColor: Color(0xFF4A6D41),
+                            child: Icon(
+                              Icons.storefront,
+                              color: Colors.white,
+                              size: 24,
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  _toText(
+                                    seller['farmerName'],
+                                    fallback: AppTranslations.translate(
+                                      context,
+                                      'farmer_name_not_found',
+                                    ),
+                                  ),
+                                  style: const TextStyle(
+                                    fontWeight: FontWeight.bold,
+                                    fontSize: 16,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  AppTranslations.translate(
+                                    context,
+                                    'verified_agriculture_seller',
+                                  ),
+                                  style: const TextStyle(
+                                    color: Colors.grey,
+                                    fontSize: 12,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text("Phone: ${_toText(seller['farmerPhone'])}"),
+                      Text("Email: ${_toText(seller['farmerEmail'])}"),
+                      Text("Address: ${_toText(seller['farmerAddress'])}"),
+                      if ((seller['items'] as List?)?.isNotEmpty == true) ...[
+                        const SizedBox(height: 6),
+                        Text(
+                          "Items: ${(seller['items'] as List).join(', ')}",
+                          style: const TextStyle(
+                            color: Colors.black54,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      SizedBox(
+                        width: double.infinity,
+                        child: OutlinedButton.icon(
+                          onPressed: () => _makeCall(
+                            seller['farmerPhone']?.toString(),
+                            context,
+                          ),
+                          icon: const Icon(Icons.call, color: Color(0xFF4A6D41)),
+                          label: Text(
+                            AppTranslations.translate(context, 'tap_to_call'),
+                            style: const TextStyle(color: Color(0xFF4A6D41)),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                );
+              }).toList(),
             ),
-            const SizedBox(height: 15),
-            Text(order['farmerName']?.toString() ?? "Farmer Name Not Found",
-                style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 18)),
-            const SizedBox(height: 5),
-            const Text("Verified Agriculture Seller", style: TextStyle(color: Colors.grey, fontSize: 12)),
-            const Divider(height: 30),
-            ListTile(
-              leading: const Icon(Icons.phone, color: Colors.green),
-              title: Text(order['farmerPhone']?.toString() ?? "No Phone Number"),
-              subtitle: const Text("Tap to call"),
-              onTap: () => _makeCall(order['farmerPhone']?.toString(), context),
-            ),
-          ],
+          ),
         ),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text("Close")),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: Text(AppTranslations.translate(context, 'close')),
+          ),
         ],
       ),
     );
@@ -209,13 +499,16 @@ class MyOrdersScreen extends StatelessWidget {
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            const Text("Report an Issue", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            Text(
+              AppTranslations.translate(context, 'report_an_issue'),
+              style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
             const SizedBox(height: 15),
             TextField(
               controller: reasonController,
               maxLines: 3,
-              decoration: const InputDecoration(
-                hintText: "Tell us what happened with your order...",
+              decoration: InputDecoration(
+                hintText: AppTranslations.translate(context, 'tell_order_issue'),
                 border: OutlineInputBorder(),
               ),
             ),
@@ -231,10 +524,22 @@ class MyOrdersScreen extends StatelessWidget {
                   'status': 'Pending',
                 });
                 Navigator.pop(context);
-                ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Issue reported successfully.")));
+                ScaffoldMessenger.of(context).showSnackBar(
+                  SnackBar(
+                    content: Text(
+                      AppTranslations.translate(
+                        context,
+                        'issue_reported_successfully',
+                      ),
+                    ),
+                  ),
+                );
               },
               style: ElevatedButton.styleFrom(backgroundColor: Colors.red, minimumSize: const Size(double.infinity, 45)),
-              child: const Text("Submit Report", style: TextStyle(color: Colors.white)),
+              child: Text(
+                AppTranslations.translate(context, 'submit_report'),
+                style: const TextStyle(color: Colors.white),
+              ),
             ),
             const SizedBox(height: 20),
           ],
@@ -249,7 +554,7 @@ class MyOrdersScreen extends StatelessWidget {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text("My Orders"),
+        title: Text(AppTranslations.translate(context, 'my_orders')),
         backgroundColor: const Color(0xFF4A6D41),
         foregroundColor: Colors.white,
         actions: [
@@ -269,7 +574,13 @@ class MyOrdersScreen extends StatelessWidget {
           if (snapshot.connectionState == ConnectionState.waiting) {
             return const Center(child: CircularProgressIndicator(color: Color(0xFF4A6D41)));
           }
-          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) return const Center(child: Text("No orders found."));
+          if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
+            return Center(
+              child: Text(
+                AppTranslations.translate(context, 'no_orders_found'),
+              ),
+            );
+          }
 
           return ListView.builder(
             padding: const EdgeInsets.all(12),
@@ -288,10 +599,21 @@ class MyOrdersScreen extends StatelessWidget {
   }
 
   Widget _buildOrderCard(BuildContext context, Map<String, dynamic> order, String docId) {
-    String status = order['status']?.toString() ?? "Requested";
-    List items = order['items'] as List? ?? [];
-    String productNames = items.map((i) => i['name']?.toString() ?? 'N/A').join(", ");
-    String farmerReason = order['rejectionReason']?.toString() ?? "No reason provided.";
+    final status =
+        order['status']?.toString() ??
+        AppTranslations.translate(context, 'requested');
+    final items = _orderItems(order);
+    final sellers = _sellerProfiles(order);
+    final sellerNames = sellers
+        .map((seller) => _toText(seller['farmerName'], fallback: 'Seller'))
+        .join(", ");
+    final productNames = items
+        .map((item) => _toText(item['name']))
+        .join(", ");
+    final farmerReason = order['rejectionReason']?.toString() ??
+        order['rejectReason']?.toString() ??
+        AppTranslations.translate(context, 'no_reason_provided');
+    final isDelivered = _isDeliveredStatus(status);
 
     return Card(
       elevation: 2,
@@ -305,7 +627,9 @@ class MyOrdersScreen extends StatelessWidget {
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF4A6D41))),
-            subtitle: Text("ID: #${docId.substring(0, 8)} | ${order['timestamp'] != null ? DateFormat('dd MMM').format((order['timestamp'] as Timestamp).toDate()) : ''}"),
+            subtitle: Text(
+              '${AppTranslations.translate(context, 'order_id')}: #${docId.substring(0, 8)} | ${order['timestamp'] != null ? DateFormat('dd MMM').format((order['timestamp'] as Timestamp).toDate()) : ''}\nSeller: $sellerNames',
+            ),
             trailing: _statusChip(status),
           ),
 
@@ -316,7 +640,14 @@ class MyOrdersScreen extends StatelessWidget {
               padding: const EdgeInsets.all(10),
               margin: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
               decoration: BoxDecoration(color: Colors.red.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
-              child: Text("Reason: $farmerReason", style: const TextStyle(color: Colors.red, fontSize: 13, fontWeight: FontWeight.bold)),
+              child: Text(
+                '${AppTranslations.translate(context, 'reason_label')}: $farmerReason',
+                style: const TextStyle(
+                  color: Colors.red,
+                  fontSize: 13,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
             ),
 
           const Divider(height: 20),
@@ -326,30 +657,46 @@ class MyOrdersScreen extends StatelessWidget {
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceAround,
               children: [
-                _actionButton(Icons.person_outline, "Seller", () => _viewSellerProfile(context, order)),
+                _actionButton(
+                  Icons.person_outline,
+                  AppTranslations.translate(context, 'seller'),
+                  () => _viewSellerProfile(context, order),
+                ),
                 // 📍 Hide invoice if rejected
                 if (status != 'Rejected')
-                  _actionButton(Icons.receipt_long_outlined, "Invoice", () => _generateInvoice(order, docId)),
-                if (status == 'Delivered')
-                  _actionButton(Icons.report_gmailerrorred_outlined, "Issue", () => _showReportIssueSheet(context, docId), color: Colors.red),
+                  _actionButton(
+                    Icons.receipt_long_outlined,
+                    AppTranslations.translate(context, 'invoice'),
+                    () => _generateInvoice(context, order, docId),
+                  ),
+                if (isDelivered)
+                  _actionButton(
+                    Icons.report_gmailerrorred_outlined,
+                    AppTranslations.translate(context, 'issue'),
+                    () => _showReportIssueSheet(context, docId),
+                    color: Colors.red,
+                  ),
               ],
             ),
           ),
 
           const SizedBox(height: 10),
 
-          if (status == 'Delivered') _RatingManager(order: order, orderId: docId),
+          if (isDelivered) _RatingManager(order: order, orderId: docId),
 
           Padding(
             padding: const EdgeInsets.all(12),
             child: Row(
               children: [
-                if (status != 'Delivered' && status != 'Rejected')
+                if (!isDelivered && status != 'Rejected')
                   Expanded(
                     child: ElevatedButton.icon(
-                      onPressed: () => _makeCall(order['farmerPhone']?.toString(), context),
+                      onPressed: () => _callSellerAction(context, order),
                       icon: const Icon(Icons.call, size: 18, color: Colors.white),
-                      label: const Text("Call Farmer", style: TextStyle(color: Colors.white)),
+                      label: Text(
+                        AppTranslations.translate(context, 'call_farmer'),
+                        style: const TextStyle(color: Colors.white),
+                      ),
                       style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF4A6D41)),
                     ),
                   ),
@@ -359,7 +706,10 @@ class MyOrdersScreen extends StatelessWidget {
                     child: ElevatedButton(
                       onPressed: () => FirebaseFirestore.instance.collection('orders').doc(docId).update({'status': 'Delivered'}),
                       style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
-                      child: const Text("Confirm Received", style: TextStyle(color: Colors.white)),
+                      child: Text(
+                        AppTranslations.translate(context, 'confirm_received'),
+                        style: const TextStyle(color: Colors.white),
+                      ),
                     ),
                   ),
                 ],
@@ -417,7 +767,17 @@ class _RatingManager extends StatelessWidget {
               child: Container(
                 padding: const EdgeInsets.all(10),
                 decoration: BoxDecoration(border: Border.all(color: Colors.orange), borderRadius: BorderRadius.circular(8)),
-                child: const Row(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(Icons.star_outline, color: Colors.orange), SizedBox(width: 10), Text("Rate Products", style: TextStyle(color: Colors.orange))]),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    const Icon(Icons.star_outline, color: Colors.orange),
+                    const SizedBox(width: 10),
+                    Text(
+                      AppTranslations.translate(context, 'rate_products'),
+                      style: const TextStyle(color: Colors.orange),
+                    ),
+                  ],
+                ),
               ),
             ),
           );
@@ -430,7 +790,13 @@ class _RatingManager extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const Text("Your Feedback:", style: TextStyle(fontWeight: FontWeight.bold, fontSize: 12)),
+              Text(
+                AppTranslations.translate(context, 'your_feedback'),
+                style: const TextStyle(
+                  fontWeight: FontWeight.bold,
+                  fontSize: 12,
+                ),
+              ),
               Row(children: List.generate(5, (i) => Icon(i < rating ? Icons.star : Icons.star_border, color: Colors.orange, size: 16))),
               Text("\"${review['review']?.toString() ?? ''}\"", style: const TextStyle(fontStyle: FontStyle.italic, fontSize: 13)),
             ],
@@ -461,7 +827,10 @@ class _RatingSheetState extends State<_RatingSheet> {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Text("Rate Your Purchase", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+          Text(
+            AppTranslations.translate(context, 'rate_your_purchase'),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+          ),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: List.generate(5, (i) => IconButton(
@@ -469,7 +838,13 @@ class _RatingSheetState extends State<_RatingSheet> {
               onPressed: () => setState(() => _rating = i + 1),
             )),
           ),
-          TextField(controller: _reviewController, decoration: const InputDecoration(hintText: "Excellent quality...", border: OutlineInputBorder())),
+          TextField(
+            controller: _reviewController,
+            decoration: InputDecoration(
+              hintText: AppTranslations.translate(context, 'excellent_quality'),
+              border: const OutlineInputBorder(),
+            ),
+          ),
           const SizedBox(height: 20),
           ElevatedButton(
             onPressed: () async {
@@ -477,13 +852,17 @@ class _RatingSheetState extends State<_RatingSheet> {
                 'orderId': widget.orderId,
                 'rating': _rating,
                 'review': _reviewController.text,
-                'customerName': FirebaseAuth.instance.currentUser?.displayName ?? "Customer",
+                'customerName': FirebaseAuth.instance.currentUser?.displayName ??
+                    AppTranslations.translate(context, 'customer'),
                 'timestamp': FieldValue.serverTimestamp(),
               });
               Navigator.pop(context);
             },
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF4A6D41), minimumSize: const Size(double.infinity, 45)),
-            child: const Text("Submit Review", style: TextStyle(color: Colors.white)),
+            child: Text(
+              AppTranslations.translate(context, 'submit_review'),
+              style: const TextStyle(color: Colors.white),
+            ),
           ),
           const SizedBox(height: 20),
         ],

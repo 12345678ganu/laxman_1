@@ -15,11 +15,29 @@ import 'Store/store_dashboard_screen.dart';
 import 'customer/customer_market_screen.dart';
 import 'firebase_options.dart';
 import 'notification_service.dart';
-
-import '../screens/login_selection_screen.dart';
+import 'screens/login_selection_screen.dart';
 
 final ValueNotifier<ThemeMode> themeNotifier = ValueNotifier(ThemeMode.light);
 final ValueNotifier<Locale> languageNotifier = ValueNotifier(const Locale('en'));
+const String languagePreferenceKey = 'language_code';
+
+Future<void> updateAppLanguage(Locale locale) async {
+  if (languageNotifier.value.languageCode == locale.languageCode) return;
+  languageNotifier.value = locale;
+  final prefs = await SharedPreferences.getInstance();
+  await prefs.setString(languagePreferenceKey, locale.languageCode);
+}
+
+String currentLanguageLabel([Locale? locale]) {
+  switch ((locale ?? languageNotifier.value).languageCode) {
+    case 'mr':
+      return 'मराठी';
+    case 'hi':
+      return 'हिंदी';
+    default:
+      return 'English';
+  }
+}
 
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -30,7 +48,7 @@ void main() async {
 
     final prefs = await SharedPreferences.getInstance();
     themeNotifier.value = (prefs.getBool('isDarkMode') ?? false) ? ThemeMode.dark : ThemeMode.light;
-    languageNotifier.value = Locale(prefs.getString('language code') ?? 'en');
+    languageNotifier.value = Locale(prefs.getString(languagePreferenceKey) ?? 'en');
   } catch (e) {
     debugPrint("Critical Initialization Error: $e");
   }
@@ -61,7 +79,7 @@ class MyApp extends StatelessWidget {
       transitionsBuilder: (context, animation, secondaryAnimation, child) {
         const begin = Offset(1.0, 0.0);
         const end = Offset.zero;
-        const curve = Curves.easeInOutExpo;
+        const curve = Curves.easeOutCubic;
 
         var tween = Tween(begin: begin, end: end).chain(CurveTween(curve: curve));
         return SlideTransition(
@@ -69,7 +87,7 @@ class MyApp extends StatelessWidget {
           child: child,
         );
       },
-      transitionDuration: const Duration(milliseconds: 600),
+      transitionDuration: const Duration(milliseconds: 300),
     );
   }
 
@@ -110,7 +128,7 @@ class MyApp extends StatelessWidget {
                   if (snapshot.connectionState == ConnectionState.waiting) return const SplashScreen();
 
                   return FutureBuilder(
-                    future: Future.delayed(const Duration(milliseconds: 1500)),
+                    future: Future.delayed(const Duration(milliseconds: 700)),
                     builder: (context, timer) {
                       if (timer.connectionState != ConnectionState.done) return const SplashScreen();
 

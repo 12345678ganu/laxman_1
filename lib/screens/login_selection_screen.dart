@@ -1,5 +1,4 @@
 import 'package:flutter/material.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import '../main.dart';
 import '../translations.dart';
 import 'login_screen.dart';
@@ -12,12 +11,6 @@ class LoginSelectionScreen extends StatefulWidget {
 }
 
 class _LoginSelectionScreenState extends State<LoginSelectionScreen> {
-  String get _currentLangName {
-    if (languageNotifier.value.languageCode == 'mr') return "मराठी";
-    if (languageNotifier.value.languageCode == 'hi') return "हिंदी";
-    return "English";
-  }
-
   void _showLanguagePicker() {
     showModalBottomSheet(
       context: context,
@@ -48,7 +41,8 @@ class _LoginSelectionScreenState extends State<LoginSelectionScreen> {
   }
 
   Widget _languageOption(String lang, Locale locale) {
-    bool isSelected = languageNotifier.value == locale;
+    final bool isSelected =
+        languageNotifier.value.languageCode == locale.languageCode;
     return ListTile(
       leading: Icon(Icons.language, color: isSelected ? const Color(0xFF4A6D41) : Colors.grey),
       title: Text(
@@ -60,9 +54,7 @@ class _LoginSelectionScreenState extends State<LoginSelectionScreen> {
       ),
       trailing: isSelected ? const Icon(Icons.check_circle, color: Color(0xFF4A6D41)) : null,
       onTap: () async {
-        languageNotifier.value = locale;
-        final prefs = await SharedPreferences.getInstance();
-        await prefs.setString('language_code', locale.languageCode);
+        await updateAppLanguage(locale);
         if (!mounted) return;
         Navigator.pop(context);
         setState(() {});
@@ -82,12 +74,18 @@ class _LoginSelectionScreenState extends State<LoginSelectionScreen> {
         actions: [
           Padding(
             padding: const EdgeInsets.only(top: 8.0, right: 12.0),
-            child: ActionChip(
-              avatar: const Icon(Icons.translate, size: 16, color: primaryGreen),
-              label: Text(_currentLangName, style: const TextStyle(color: primaryGreen, fontWeight: FontWeight.bold)),
-              backgroundColor: primaryGreen.withOpacity(0.1),
-              onPressed: _showLanguagePicker,
-              shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+            child: ValueListenableBuilder<Locale>(
+              valueListenable: languageNotifier,
+              builder: (_, currentLocale, __) => ActionChip(
+                avatar: const Icon(Icons.translate, size: 16, color: primaryGreen),
+                label: Text(
+                  currentLanguageLabel(currentLocale),
+                  style: const TextStyle(color: primaryGreen, fontWeight: FontWeight.bold),
+                ),
+                backgroundColor: primaryGreen.withOpacity(0.1),
+                onPressed: _showLanguagePicker,
+                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+              ),
             ),
           ),
         ],
@@ -103,7 +101,7 @@ class _LoginSelectionScreenState extends State<LoginSelectionScreen> {
               const Icon(Icons.agriculture_rounded, size: 120, color: primaryGreen),
               const SizedBox(height: 10),
               Text(
-                "Krishi Market", //
+                AppTranslations.translate(context, 'app_name'),
                 style: const TextStyle(
                   fontSize: 38,
                   fontWeight: FontWeight.bold,
@@ -113,24 +111,28 @@ class _LoginSelectionScreenState extends State<LoginSelectionScreen> {
               const SizedBox(height: 50),
 
               _roleCard(
-                title: "I am a Farmer",
-                description: "List crops and manage inventory",
+                title: AppTranslations.translate(context, 'role_farmer_title'),
+                description:
+                    AppTranslations.translate(context, 'role_farmer_desc'),
                 icon: Icons.person_search_rounded,
                 role: 'farmer',
               ),
               const SizedBox(height: 16),
 
               _roleCard(
-                title: "I am a Customer",
-                description: "Buy fresh produce from farms",
+                title:
+                    AppTranslations.translate(context, 'role_customer_title'),
+                description:
+                    AppTranslations.translate(context, 'role_customer_desc'),
                 icon: Icons.shopping_cart_rounded,
                 role: 'customer',
               ),
               const SizedBox(height: 16),
 
               _roleCard(
-                title: "I am a Store",
-                description: "Manage seeds and fertilizers",
+                title: AppTranslations.translate(context, 'role_store_title'),
+                description:
+                    AppTranslations.translate(context, 'role_store_desc'),
                 icon: Icons.storefront_rounded,
                 role: 'store',
               ),
