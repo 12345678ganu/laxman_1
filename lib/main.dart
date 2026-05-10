@@ -10,15 +10,22 @@ import 'screens/splash_screen.dart';
 import 'screens/login_screen.dart';
 import 'screens/registration_screen.dart';
 import 'screens/home_screen.dart';
-// 📍 Ensure this filename matches your file in the Store directory
-import 'Store/store_dashboard_screen.dart';
+// 📍 Ensure this import points to where you saved the FertilizerShopScreen code
+import 'store/store_dashboard_screen.dart';
 import 'customer/customer_market_screen.dart';
 import 'firebase_options.dart';
 import 'notification_service.dart';
 import 'screens/login_selection_screen.dart';
 
+@pragma('vm:entry-point')
+Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+}
+
 final ValueNotifier<ThemeMode> themeNotifier = ValueNotifier(ThemeMode.light);
-final ValueNotifier<Locale> languageNotifier = ValueNotifier(const Locale('en'));
+final ValueNotifier<Locale> languageNotifier = ValueNotifier(
+  const Locale('en'),
+);
 const String languagePreferenceKey = 'language_code';
 
 Future<void> updateAppLanguage(Locale locale) async {
@@ -43,12 +50,19 @@ void main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
   try {
-    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    await Firebase.initializeApp(
+      options: DefaultFirebaseOptions.currentPlatform,
+    );
+    FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
     await NotificationService.init();
 
     final prefs = await SharedPreferences.getInstance();
-    themeNotifier.value = (prefs.getBool('isDarkMode') ?? false) ? ThemeMode.dark : ThemeMode.light;
-    languageNotifier.value = Locale(prefs.getString(languagePreferenceKey) ?? 'en');
+    themeNotifier.value = (prefs.getBool('isDarkMode') ?? false)
+        ? ThemeMode.dark
+        : ThemeMode.light;
+    languageNotifier.value = Locale(
+      prefs.getString(languagePreferenceKey) ?? 'en',
+    );
   } catch (e) {
     debugPrint("Critical Initialization Error: $e");
   }
@@ -61,13 +75,7 @@ class MyApp extends StatelessWidget {
 
   void _updateUserToken(User user) async {
     try {
-      String? token = await FirebaseMessaging.instance.getToken();
-      if (token != null) {
-        await FirebaseFirestore.instance
-            .collection('users')
-            .doc(user.email)
-            .update({'fcmToken': token});
-      }
+      await NotificationService.saveTokenForUser(user);
     } catch (e) {
       debugPrint("FCM Token Update Error: $e");
     }
@@ -81,11 +89,11 @@ class MyApp extends StatelessWidget {
         const end = Offset.zero;
         const curve = Curves.easeOutCubic;
 
-        var tween = Tween(begin: begin, end: end).chain(CurveTween(curve: curve));
-        return SlideTransition(
-          position: animation.drive(tween),
-          child: child,
-        );
+        var tween = Tween(
+          begin: begin,
+          end: end,
+        ).chain(CurveTween(curve: curve));
+        return SlideTransition(position: animation.drive(tween), child: child);
       },
       transitionDuration: const Duration(milliseconds: 300),
     );
@@ -102,7 +110,11 @@ class MyApp extends StatelessWidget {
             return MaterialApp(
               debugShowCheckedModeBanner: false,
               locale: currentLocale,
-              supportedLocales: const [Locale('en'), Locale('mr'), Locale('hi')],
+              supportedLocales: const [
+                Locale('en'),
+                Locale('mr'),
+                Locale('hi'),
+              ],
               localizationsDelegates: const [
                 GlobalMaterialLocalizations.delegate,
                 GlobalWidgetsLocalizations.delegate,
@@ -125,12 +137,16 @@ class MyApp extends StatelessWidget {
               home: StreamBuilder<User?>(
                 stream: FirebaseAuth.instance.authStateChanges(),
                 builder: (context, snapshot) {
-                  if (snapshot.connectionState == ConnectionState.waiting) return const SplashScreen();
+                  if (snapshot.connectionState == ConnectionState.waiting) {
+                    return const SplashScreen();
+                  }
 
                   return FutureBuilder(
                     future: Future.delayed(const Duration(milliseconds: 700)),
                     builder: (context, timer) {
-                      if (timer.connectionState != ConnectionState.done) return const SplashScreen();
+                      if (timer.connectionState != ConnectionState.done) {
+                        return const SplashScreen();
+                      }
 
                       if (snapshot.hasData && snapshot.data != null) {
                         WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -138,17 +154,30 @@ class MyApp extends StatelessWidget {
                         });
 
                         return FutureBuilder<DocumentSnapshot>(
-                          future: FirebaseFirestore.instance.collection('users').doc(snapshot.data!.email).get(),
+                          future: FirebaseFirestore.instance
+                              .collection('users')
+                              .doc(snapshot.data!.email)
+                              .get(),
                           builder: (context, userSnapshot) {
-                            if (userSnapshot.connectionState == ConnectionState.waiting) return const SplashScreen();
+                            if (userSnapshot.connectionState ==
+                                ConnectionState.waiting) {
+                              return const SplashScreen();
+                            }
 
-                            if (userSnapshot.hasData && userSnapshot.data!.exists) {
-                              final data = userSnapshot.data!.data() as Map<String, dynamic>?;
+                            if (userSnapshot.hasData &&
+                                userSnapshot.data!.exists) {
+                              final data =
+                                  userSnapshot.data!.data()
+                                      as Map<String, dynamic>?;
                               String role = data?['role'] ?? 'farmer';
 
-                              // 📍 FIXED: Use StoreScreen() to match your class name
-                              if (role == 'store') return const StoreScreen();
-                              if (role == 'customer') return const CustomerMarketScreen();
+                              // 📍 UPDATED: Changed StoreScreen() to FertilizerShopScreen()
+                              if (role == 'store') {
+                                return const FertilizerShopScreen();
+                              }
+                              if (role == 'customer') {
+                                return const CustomerMarketScreen();
+                              }
                               return const HomeScreen();
                             }
                             return const LoginSelectionScreen();
@@ -171,7 +200,6 @@ class MyApp extends StatelessWidget {
                   final String role = settings.arguments as String? ?? 'farmer';
                   return _createSlideRoute(RegistrationScreen(role: role));
                 }
-                // 📍 Add this for the Logout logic in StoreScreen to work
                 if (settings.name == '/login_selection') {
                   return _createSlideRoute(const LoginSelectionScreen());
                 }

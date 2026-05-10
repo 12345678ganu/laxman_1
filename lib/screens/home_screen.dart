@@ -11,11 +11,11 @@ import 'package:geolocator/geolocator.dart';
 import 'package:geocoding/geocoding.dart';
 
 // 📍 Standard Project Imports
-import 'package:laxman_1/screens//fertilizer_store.dart';
+import 'package:laxman_1/farmershop/fertilizer_store.dart';
 import 'package:laxman_1/screens/messenger_screen.dart';
 import '../main.dart';
 import '../translations.dart';
-import 'add_product_screen.dart';
+import 'add_crop_screen.dart';
 import 'inventory_screen.dart';
 import 'login_screen.dart';
 import 'market_prices_screen.dart';
@@ -67,6 +67,34 @@ final Map<String, List<Map<String, String>>> _hinduPanchang2026 = {
 };
 
 class _HomeScreenState extends State<HomeScreen> {
+  Widget _menuItem(IconData icon, String label, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      child: Column(
+        mainAxisAlignment: MainAxisAlignment.center,
+        children: [
+          Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: const Color(0xFF4A6D41).withOpacity(0.1),
+              shape: BoxShape.circle,
+            ),
+            child: Icon(icon, color: const Color(0xFF4A6D41), size: 28),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 12,
+              fontWeight: FontWeight.w500,
+              color: Colors.black87,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
   bool isDarkMode = false;
   final GlobalKey<ScaffoldState> _scaffoldKey = GlobalKey<ScaffoldState>();
   final TextEditingController _searchController = TextEditingController();
@@ -406,6 +434,10 @@ class _HomeScreenState extends State<HomeScreen> {
       pageBuilder: (context, anim, secAnim) => screen,
       transitionsBuilder: (context, anim, secAnim, child) => FadeTransition(opacity: anim, child: child),
     ));
+    Navigator.push(
+      context,
+      MaterialPageRoute(builder: (context) => screen),
+    );
   }
 
   void _performGlobalSearch(String query) {
@@ -424,9 +456,9 @@ class _HomeScreenState extends State<HomeScreen> {
       builder: (context) => AlertDialog(
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Text(AppTranslations.translate(context, 'logout')),
-        content: const Text("Are you sure you want to log out?"),
+        content: Text(AppTranslations.translate(context, 'logout_account_confirm')),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(AppTranslations.translate(context, 'cancel'))),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.red, foregroundColor: Colors.white),
             onPressed: () async {
@@ -435,7 +467,7 @@ class _HomeScreenState extends State<HomeScreen> {
                 Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (c) => const LoginSelectionScreen()), (route) => false);
               }
             },
-            child: const Text("Logout"),
+            child: Text(AppTranslations.translate(context, 'logout')),
           ),
         ],
       ),
@@ -449,6 +481,17 @@ class _HomeScreenState extends State<HomeScreen> {
       backgroundColor: const Color(0xFFF8FAF7),
       resizeToAvoidBottomInset: false,
       endDrawer: _buildProfessionalSidebar(),
+      floatingActionButton: FloatingActionButton(
+        onPressed: () {
+          Navigator.push(context, MaterialPageRoute(builder: (context) => const AddProductScreen()));
+        },
+        backgroundColor: const Color(0xFF2196F3),
+        shape: const CircleBorder(),
+        child: const Icon(Icons.add, color: Colors.white, size: 30),
+      ),
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+
+      bottomNavigationBar: _buildFarmerBottomNav(),
       body: RefreshIndicator(
         color: const Color(0xFF4A6D41),
         onRefresh: _handleRefresh,
@@ -474,11 +517,13 @@ class _HomeScreenState extends State<HomeScreen> {
                 ),
               ],
             ),
-            _buildFarmerBottomNav(),
+
           ],
         ),
       ),
+
     );
+
   }
 
   Widget _buildModernGreenHeader() {
@@ -763,30 +808,64 @@ class _HomeScreenState extends State<HomeScreen> {
   }
 
   Widget _buildFarmerBottomNav() {
-    return Positioned(
-      bottom: MediaQuery.of(context).viewInsets.bottom > 0 ? -100 : 0,
-      left: 0, right: 0,
+    // Helper function defined inside to fix "undefined" errors
+    Widget navItem(IconData icon, String label, VoidCallback onTap) {
+      return InkWell(
+        onTap: onTap,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Icon(icon, color: Colors.white, size: 24),
+            Text(label, style: const TextStyle(color: Colors.white, fontSize: 10)),
+          ],
+        ),
+      );
+    }
+
+    return BottomAppBar(
+      shape: const CircularNotchedRectangle(),
+      notchMargin: 8.0,
+      color: const Color(0xFF4A6D41),
       child: Container(
-        height: 110, padding: const EdgeInsets.only(bottom: 10),
-        child: Stack(alignment: Alignment.bottomCenter, children: [
-          Container(
-            margin: const EdgeInsets.symmetric(horizontal: 15, vertical: 20), height: 75,
-            decoration: BoxDecoration(color: Colors.white, borderRadius: BorderRadius.circular(40), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.12), blurRadius: 30)]),
-            child: Row(mainAxisAlignment: MainAxisAlignment.spaceEvenly, children: [
-              _navItem(Icons.account_balance_wallet_rounded, "EXPENSES", const ExpenseTrackerScreen()),
-              _navItem(Icons.analytics_rounded, "SALES", const SalesScreen()),
-              const SizedBox(width: 65),
-              _navItem(Icons.add_box_rounded, "ADD CROP", const AddProductScreen()),
-              _navItem(Icons.list_alt_rounded, "ORDERS", const FarmerOrdersScreen()),
-            ]),
-          ),
-          Positioned(bottom: 45, child: GestureDetector(onTap: _showFeatureMenu, child: Container(height: 65, width: 65, decoration: BoxDecoration(color: const Color(0xFF4A6D41), shape: BoxShape.circle, border: Border.all(color: Colors.white, width: 5), boxShadow: [BoxShadow(color: Colors.black.withOpacity(0.3), blurRadius: 12)]), child: const Icon(Icons.grid_view_rounded, color: Colors.white, size: 26)))),
-        ]),
+        height: 60,
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            navItem(Icons.pie_chart_outline_rounded, "Expenses", () {
+              Navigator.push(context, MaterialPageRoute(builder: (context) => const ExpenseTrackerScreen()));
+            }),
+            navItem(Icons.chat_bubble_outline_rounded, "Chat", () {
+              Navigator.push(context, MaterialPageRoute(builder: (context) => const MessengerScreen(userRole: 'farmer',)));
+            }),
+            const SizedBox(width: 40), // Space for Floating Button
+            navItem(Icons.build_outlined, "Tools", () {
+              _showFeatureMenu();
+            }),
+            navItem(Icons.assignment_outlined, "Orders", () {
+              Navigator.push(context, MaterialPageRoute(builder: (context) => const FarmerOrdersScreen()));
+            }),
+          ],
+        ),
       ),
     );
   }
 
-  Widget _navItem(IconData icon, String lab, Widget target) => InkWell(onTap: () => _smoothNavigate(target), child: Column(mainAxisAlignment: MainAxisAlignment.center, children: [Icon(icon, color: const Color(0xFF4A6D41), size: 24), const SizedBox(height: 4), Text(lab, style: const TextStyle(fontSize: 7, fontWeight: FontWeight.w900, color: Color(0xFF4A6D41)))]));
+// Helper for the nav items to keep the code clean
+  Widget _navItem(IconData icon, String label, int index, VoidCallback onTap) {
+    return InkWell(
+      onTap: onTap,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, color: Colors.white, size: 24),
+          Text(label, style: const TextStyle(color: Colors.white, fontSize: 10)),
+        ],
+      ),
+    );
+  }
+
 
 
   // 1. Add this variable at the top of your _HomeScreenState class
@@ -857,13 +936,12 @@ class _HomeScreenState extends State<HomeScreen> {
             child: ListView(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 15),
               children: [
-                _sidebarItem(Icons.edit_note_rounded, "Edit Profile", onTap: () {
+                _sidebarItem(Icons.edit_note_rounded, AppTranslations.translate(context, 'edit_profile'), onTap: () {
                   Navigator.pop(context);
                   _smoothNavigate(const EditProfileScreen(role: 'farmer'));
                 }),
 
-                // 2. MAHALAXMI CALENDAR
-                _sidebarItem(Icons.calendar_month_rounded, "Farm Calendar & Events", onTap: () {
+                _sidebarItem(Icons.calendar_month_rounded, AppTranslations.translate(context, 'farm_calendar_events'), onTap: () {
                   Navigator.pop(context);
                   _showMahalaxmiCalendar();
                 }),
@@ -874,24 +952,24 @@ class _HomeScreenState extends State<HomeScreen> {
                   onTap: () => _showLanguagePicker(),
                 ),
 
-                _sidebarItem(Icons.notifications_active_outlined, "Notifications", onTap: () => _showNotificationSettings()),
+                _sidebarItem(Icons.notifications_active_outlined, AppTranslations.translate(context, 'notifications'), onTap: () => _showNotificationSettings()),
 
-                _sidebarItem(Icons.chat_bubble_outline_rounded, "Messenger", onTap: () {
+                _sidebarItem(Icons.chat_bubble_outline_rounded, AppTranslations.translate(context, 'messenger'), onTap: () {
                   Navigator.pop(context); // Close the drawer first
-                  _smoothNavigate(const MessengerScreen()); // Opens the new screen
+                  _smoothNavigate(const MessengerScreen(userRole: 'farmer')); // Opens the new screen
                   }),
 
-                _sidebarItem(Icons.settings_suggest_outlined, "Settings", onTap: () => _showGeneralSettings()),
+                _sidebarItem(Icons.settings_suggest_outlined, AppTranslations.translate(context, 'settings'), onTap: () => _showGeneralSettings()),
 
                 const Divider(height: 30, thickness: 1, indent: 10, endIndent: 10),
 
-                _sidebarItem(Icons.dark_mode_outlined, "Dark Mode",
+                _sidebarItem(Icons.dark_mode_outlined, AppTranslations.translate(context, 'dark_mode'),
                     trailing: Switch(value: isDarkMode, activeColor: const Color(0xFF4A6D41), onChanged: (v) => _toggleTheme())),
 
                 Container(
                   margin: const EdgeInsets.symmetric(vertical: 5),
                   decoration: BoxDecoration(color: Colors.orange.withOpacity(0.1), borderRadius: BorderRadius.circular(15)),
-                  child: _sidebarItem(Icons.storefront_rounded, "ENTER STORE", color: Colors.orange, onTap: () {
+                  child: _sidebarItem(Icons.storefront_rounded, AppTranslations.translate(context, 'my_store'), color: Colors.orange, onTap: () {
                     Navigator.pushReplacement(context, MaterialPageRoute(builder: (c) => const CustomerMarketScreen()));
                   }),
                 ),
@@ -905,7 +983,7 @@ class _HomeScreenState extends State<HomeScreen> {
               shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
               tileColor: Colors.red.withOpacity(0.1),
               leading: const Icon(Icons.logout, color: Colors.red),
-              title: const Text("Logout", style: TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
+              title: Text(AppTranslations.translate(context, 'logout'), style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold)),
               onTap: _showLogoutDialog,
             ),
           ),
@@ -925,11 +1003,11 @@ class _HomeScreenState extends State<HomeScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Text("App Settings", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            Text(AppTranslations.translate(context, 'app_settings'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
             const SizedBox(height: 15),
-            ListTile(leading: const Icon(Icons.person_outline), title: const Text("Account Settings"), onTap: () {}),
-            ListTile(leading: const Icon(Icons.security), title: const Text("Privacy & Security"), onTap: () {}),
-            ListTile(leading: const Icon(Icons.help_outline), title: const Text("Help & Support"), onTap: () {}),
+            ListTile(leading: const Icon(Icons.person_outline), title: Text(AppTranslations.translate(context, 'account_settings')), onTap: () {}),
+            ListTile(leading: const Icon(Icons.security), title: Text(AppTranslations.translate(context, 'privacy_security')), onTap: () {}),
+            ListTile(leading: const Icon(Icons.help_outline), title: Text(AppTranslations.translate(context, 'help_support')), onTap: () {}),
           ],
         ),
       ),
@@ -946,12 +1024,12 @@ class _HomeScreenState extends State<HomeScreen> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Text("Notification Preferences", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+              Text(AppTranslations.translate(context, 'notification_preferences'), style: const TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
               const SizedBox(height: 15),
-              _notifToggle("New Orders", true, setModalState),
-              _notifToggle("Messenger", true, setModalState),
-              _notifToggle("Inventory Alerts", true, setModalState),
-              _notifToggle("Expenses", false, setModalState),
+              _notifToggle(AppTranslations.translate(context, 'new_orders'), true, setModalState),
+              _notifToggle(AppTranslations.translate(context, 'messenger'), true, setModalState),
+              _notifToggle(AppTranslations.translate(context, 'inventory_alerts'), true, setModalState),
+              _notifToggle(AppTranslations.translate(context, 'expenses'), false, setModalState),
             ],
           ),
         ),
@@ -997,9 +1075,9 @@ class _HomeScreenState extends State<HomeScreen> {
               children: [
                 const SizedBox(height: 15),
                 Container(width: 50, height: 5, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10))),
-                const Padding(
-                  padding: EdgeInsets.symmetric(vertical: 20),
-                  child: Text("Mahalaxmi Dindarshika 2026", style: TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF4A6D41))),
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 20),
+                  child: Text(AppTranslations.translate(context, 'farm_calendar_events'), style: const TextStyle(fontSize: 22, fontWeight: FontWeight.bold, color: Color(0xFF4A6D41))),
                 ),
 
                 // THE CALENDAR GRID
@@ -1031,7 +1109,7 @@ class _HomeScreenState extends State<HomeScreen> {
                       ),
                       Expanded(
                         child: allEvents.isEmpty
-                            ? const Center(child: Text("No Festivals or Notes for this day", style: TextStyle(color: Colors.grey)))
+                            ? Center(child: Text(AppTranslations.translate(context, 'no_festivals_notes'), style: const TextStyle(color: Colors.grey)))
                             : ListView.builder(
                           padding: const EdgeInsets.symmetric(horizontal: 10),
                           itemCount: allEvents.length,
@@ -1071,10 +1149,10 @@ class _HomeScreenState extends State<HomeScreen> {
     showDialog(
       context: context,
       builder: (context) => AlertDialog(
-        title: Text("Add Note for ${DateFormat('dd MMM').format(date)}"),
-        content: TextField(controller: noteController, decoration: const InputDecoration(hintText: "Enter note or event...")),
+        title: Text('${AppTranslations.translate(context, 'add_note_for')} ${DateFormat('dd MMM').format(date)}'),
+        content: TextField(controller: noteController, decoration: InputDecoration(hintText: AppTranslations.translate(context, 'enter_note_event'))),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
+          TextButton(onPressed: () => Navigator.pop(context), child: Text(AppTranslations.translate(context, 'cancel'))),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF4A6D41)),
             onPressed: () {
@@ -1086,7 +1164,7 @@ class _HomeScreenState extends State<HomeScreen> {
               setModalState(() {});
               Navigator.pop(context);
             },
-            child: const Text("Save"),
+            child: Text(AppTranslations.translate(context, 'save')),
           ),
         ],
       ),
@@ -1147,7 +1225,29 @@ class _HomeScreenState extends State<HomeScreen> {
   Widget _sidebarItem(IconData icon, String lab, {Widget? trailing, Color color = const Color(0xFF4A6D41), VoidCallback? onTap}) => ListTile(leading: Icon(icon, color: color), title: Text(lab, style: TextStyle(color: color, fontWeight: FontWeight.w600)), trailing: trailing, onTap: onTap);
 
   void _showFeatureMenu() {
-    showModalBottomSheet(context: context, backgroundColor: Colors.transparent, builder: (ctx) => Container(padding: const EdgeInsets.all(30), decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(35))), child: GridView.count(shrinkWrap: true, crossAxisCount: 3, children: [_featureIcon(Icons.inventory_2_outlined, 'Inventory', const InventoryScreen(products: [])), _featureIcon(Icons.currency_rupee, 'Market', const MarketPricesScreen()), _featureIcon(Icons.star_outline, 'Reviews', const FarmerReviewsScreen())])));
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (context) => Container(
+        decoration: const BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
+        ),
+        padding: const EdgeInsets.all(20),
+        child: GridView.count(
+          crossAxisCount: 3,
+          shrinkWrap: true,
+          children: [
+            _menuItem(Icons.trending_up, AppTranslations.translate(context, 'sales'), () => _smoothNavigate(const SalesScreen())),
+            _menuItem(Icons.inventory_2_outlined, AppTranslations.translate(context, 'inventory'), () => _smoothNavigate(const InventoryScreen())),
+            //_featureIcon(Icons.star_outline, 'Reviews', const FarmerReviewsScreen()),
+            _menuItem(Icons.eco_outlined, AppTranslations.translate(context, 'market_prices'), () => _smoothNavigate(const MarketPricesScreen())),
+
+            _menuItem(Icons.star_outline, "Reviews", () => _smoothNavigate(const FarmerReviewsScreen())),
+          ],
+        ),
+      ),
+    );
   }
 
   Widget _featureIcon(IconData icon, String lab, Widget target) => InkWell(onTap: () { Navigator.pop(context); _smoothNavigate(target); }, child: Column(children: [CircleAvatar(radius: 25, backgroundColor: const Color(0xFF4A6D41).withOpacity(0.1), child: Icon(icon, color: const Color(0xFF4A6D41))), const SizedBox(height: 8), Text(lab, style: const TextStyle(fontSize: 12, fontWeight: FontWeight.bold))]));

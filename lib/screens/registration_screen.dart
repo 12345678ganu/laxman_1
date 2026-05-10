@@ -19,18 +19,24 @@ class RegistrationScreen extends StatefulWidget {
 
 class _RegistrationScreenState extends State<RegistrationScreen> {
   final _formKey = GlobalKey<FormState>();
+
+  // 📍 Image variables
   File? _image;
-  String? _base64Image;
+  String? _base64Image; // Profile Photo
+
+  File? _storeImage;
+  String? _base64StoreImage; // Store Photo (New)
+
   bool _isLoading = false;
   bool _obscurePassword = true;
 
   final _nameController = TextEditingController();
+  final _storeNameController = TextEditingController(); // 📍 Added Store Name Controller
   final _mobileController = TextEditingController();
   final _emailController = TextEditingController();
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   final _addressController = TextEditingController();
-  final _postOfficeController = TextEditingController();
   final _otherFarmTypeController = TextEditingController();
 
   String _selectedFarmType = 'Pure Organic';
@@ -39,7 +45,8 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
   double? _longitude;
   bool _isFetchingLocation = false;
 
-  Future<void> _pickImage() async {
+  // 📍 Updated to handle both Profile and Store images
+  Future<void> _pickImage({required bool isStoreImage}) async {
     showModalBottomSheet(
       context: context,
       shape: const RoundedRectangleBorder(
@@ -51,32 +58,20 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
             ListTile(
               leading: const Icon(Icons.photo_library, color: Colors.blue),
               title: const Text('Gallery'),
-              onTap: () => _processImage(ImageSource.gallery),
+              onTap: () => _processImage(ImageSource.gallery, isStoreImage),
             ),
             ListTile(
               leading: const Icon(Icons.camera_alt, color: Colors.green),
               title: const Text('Camera'),
-              onTap: () => _processImage(ImageSource.camera),
+              onTap: () => _processImage(ImageSource.camera, isStoreImage),
             ),
-            if (_image != null)
-              ListTile(
-                leading: const Icon(Icons.delete, color: Colors.red),
-                title: const Text('Remove Photo'),
-                onTap: () {
-                  Navigator.pop(context);
-                  setState(() {
-                    _image = null;
-                    _base64Image = null;
-                  });
-                },
-              ),
           ],
         ),
       ),
     );
   }
 
-  Future<void> _processImage(ImageSource source) async {
+  Future<void> _processImage(ImageSource source, bool isStoreImage) async {
     Navigator.pop(context);
     final pickedFile = await ImagePicker().pickImage(
       source: source,
@@ -87,8 +82,13 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
     if (pickedFile != null) {
       final bytes = await pickedFile.readAsBytes();
       setState(() {
-        _image = File(pickedFile.path);
-        _base64Image = base64Encode(bytes);
+        if (isStoreImage) {
+          _storeImage = File(pickedFile.path);
+          _base64StoreImage = base64Encode(bytes);
+        } else {
+          _image = File(pickedFile.path);
+          _base64Image = base64Encode(bytes);
+        }
       });
     }
   }
@@ -121,8 +121,16 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
   Future<void> _handleRegister() async {
     if (!_formKey.currentState!.validate()) return;
+
+    // Validate Profile Photo
     if (_base64Image == null) {
       ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(AppTranslations.translate(context, 'photo_required'))));
+      return;
+    }
+
+    // Validate Store Photo for Stores
+    if (widget.role == 'store' && _base64StoreImage == null) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Store Photo is Required")));
       return;
     }
 
@@ -136,20 +144,27 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       UserCredential userCredential = await FirebaseAuth.instance
           .createUserWithEmailAndPassword(email: email, password: password);
 
+      String uid = userCredential.user!.uid;
+
       Map<String, dynamic> userData = {
-        'uid': userCredential.user!.uid,
+        'uid': uid,
         'name': _nameController.text.trim(),
         'phone': _mobileController.text.trim(),
         'email': email,
         'username': _usernameController.text.trim(),
         'role': widget.role,
         'address': _addressController.text.trim(),
-        'postOffice': _postOfficeController.text.trim(),
-        'imageUrl': _base64Image,
+        'imageUrl': _base64Image, // Profile Photo
         'latitude': _latitude,
         'longitude': _longitude,
         'createdAt': FieldValue.serverTimestamp(),
       };
+
+      // 📍 Logic for Store Specific Data
+      if (widget.role == 'store') {
+        userData['storeName'] = _storeNameController.text.trim();
+        userData['storeImageUrl'] = _base64StoreImage;
+      }
 
       if (widget.role == 'farmer') {
         userData['farmType'] = _showOtherField ? _otherFarmTypeController.text.trim() : _selectedFarmType;
@@ -157,13 +172,20 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
       await FirebaseFirestore.instance.collection('users').doc(email).set(userData);
 
+      // 📍 AUTO JOIN GROUPS LOGIC
+      // Mapping your local role string to the logic requirement
+      String roleForGroups = 'Customer';
+      if(widget.role == 'farmer') roleForGroups = 'Farmer';
+      if(widget.role == 'store') roleForGroups = 'StoreOwner';
+
+      await autoJoinGroups(uid, roleForGroups);
+
       final prefs = await SharedPreferences.getInstance();
       await prefs.setString('saved_email', email);
       await prefs.setString('saved_password', password);
 
       if (!mounted) return;
 
-      // 📍 ROLE CONTINUITY: This passes the current role to the login screen
       Navigator.pushNamedAndRemoveUntil(
         context,
         '/login',
@@ -200,15 +222,21 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
               child: Column(
                 children: [
                   const SizedBox(height: 10),
+                  // PROFILE PHOTO PICKER
                   GestureDetector(
-                    onTap: _pickImage,
+                    onTap: () => _pickImage(isStoreImage: false),
                     child: CircleAvatar(
                       radius: 55, backgroundColor: Colors.grey.shade200,
                       backgroundImage: _image != null ? FileImage(_image!) : null,
                       child: _image == null ? Icon(Icons.camera_alt, color: themeColor, size: 35) : null,
                     ),
                   ),
+                  const Text("Profile Photo", style: TextStyle(fontSize: 12, color: Colors.grey)),
                   const SizedBox(height: 30),
+
+                  // 📍 STORE NAME FIELD (Conditional)
+                  if (widget.role == 'store')
+                    _buildField(_storeNameController, "Store Name", Icons.storefront, themeColor),
 
                   _buildField(_nameController, AppTranslations.translate(context, 'full name'), Icons.person, themeColor),
 
@@ -231,7 +259,33 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
 
                   _buildLocationTile(themeColor),
 
-                  _buildField(_postOfficeController, AppTranslations.translate(context, 'post office'), Icons.local_post_office, themeColor),
+                  // 📍 STORE PHOTO PICKER (Conditional)
+                  if (widget.role == 'store') ...[
+                    const SizedBox(height: 10),
+                    GestureDetector(
+                      onTap: () => _pickImage(isStoreImage: true),
+                      child: Container(
+                        height: 150,
+                        width: double.infinity,
+                        decoration: BoxDecoration(
+                          color: Colors.grey.shade100,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: Colors.grey.shade300),
+                          image: _storeImage != null ? DecorationImage(image: FileImage(_storeImage!), fit: BoxFit.cover) : null,
+                        ),
+                        child: _storeImage == null
+                            ? Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(Icons.add_a_photo, color: themeColor, size: 40),
+                            const SizedBox(height: 10),
+                            const Text("Upload Store Front Photo", style: TextStyle(fontWeight: FontWeight.bold)),
+                          ],
+                        )
+                            : null,
+                      ),
+                    ),
+                  ],
 
                   const SizedBox(height: 30),
                   ElevatedButton(
@@ -307,4 +361,33 @@ class _RegistrationScreenState extends State<RegistrationScreen> {
       ),
     );
   }
+}
+
+// 📍 GLOBAL AUTO-JOIN FUNCTION
+Future<void> autoJoinGroups(String uid, String role) async {
+  final batch = FirebaseFirestore.instance.batch();
+
+  // Define which groups each role belongs to
+  List<String> groupsToJoin = ['global_all']; // Everyone joins global
+
+  if (role == 'Customer') {
+    groupsToJoin.add('community_customers');
+  } else if (role == 'Farmer') {
+    groupsToJoin.add('pro_farmers');
+    groupsToJoin.add('market_farmers_customers');
+    groupsToJoin.add('supply_farmers_stores');
+  } else if (role == 'StoreOwner') {
+    groupsToJoin.add('trade_store_owners');
+    groupsToJoin.add('ecosystem_farmers_stores');
+  }
+
+  // Add the user to the 'members' array of each relevant group
+  for (String groupId in groupsToJoin) {
+    DocumentReference groupRef = FirebaseFirestore.instance.collection('groups').doc(groupId);
+    batch.set(groupRef, {
+      'members': FieldValue.arrayUnion([uid])
+    }, SetOptions(merge: true));
+  }
+
+  await batch.commit();
 }

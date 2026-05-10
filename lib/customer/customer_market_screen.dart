@@ -13,6 +13,7 @@ import 'my_orders_screen.dart';
 import '../screens/profile_screen.dart';
 import '../screens/edit_profile_screen.dart';
 import 'cart_screen.dart';
+import 'chat_screen.dart';
 
 class CustomerMarketScreen extends StatefulWidget {
   const CustomerMarketScreen({super.key});
@@ -27,13 +28,11 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
   final TextEditingController _searchController = TextEditingController();
 
   Position? _currentPosition;
-  String _currentAddress = "Locating...";
-
   // 📍 Range Logic: Default 5km, Min 0.5km (500m), Max 50km
   double _selectedKmRange = 5.0;
 
   // 📍 Comparison State
-  List<Map<String, dynamic>> _selectedForCompare = [];
+  final List<Map<String, dynamic>> _selectedForCompare = [];
   bool _isComparisonMode = false; // Toggle via Tools
 
   @override
@@ -58,7 +57,6 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
     Position position = await Geolocator.getCurrentPosition();
     setState(() {
       _currentPosition = position;
-      _currentAddress = "Current Location Detected";
     });
   }
 
@@ -67,7 +65,12 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
     double lat = double.tryParse(fLat.toString()) ?? 0.0;
     double lon = double.tryParse(fLon.toString()) ?? 0.0;
     return Geolocator.distanceBetween(
-        _currentPosition!.latitude, _currentPosition!.longitude, lat, lon) / 1000;
+          _currentPosition!.latitude,
+          _currentPosition!.longitude,
+          lat,
+          lon,
+        ) /
+        1000;
   }
 
   String _calculateDistance(dynamic fLat, dynamic fLon) {
@@ -81,12 +84,16 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
       context: context,
       builder: (context) => StatefulBuilder(
         builder: (context, setDialogState) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(15),
+          ),
           title: const Text("Select Search Radius"),
           content: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Text("Current: ${_selectedKmRange < 1 ? '${(_selectedKmRange * 1000).toInt()} Meters' : '${_selectedKmRange.toStringAsFixed(1)} KM'}"),
+              Text(
+                "Current: ${_selectedKmRange < 1 ? '${(_selectedKmRange * 1000).toInt()} Meters' : '${_selectedKmRange.toStringAsFixed(1)} KM'}",
+              ),
               const SizedBox(height: 10),
               Slider(
                 value: _selectedKmRange,
@@ -105,13 +112,25 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
           ),
           actions: [
             TextButton(
-                onPressed: () {
-                  setState(() => _selectedKmRange = 5.0); // Reset to default
-                  Navigator.pop(context);
-                },
-                child: const Text("Reset to 5KM", style: TextStyle(color: Colors.red))
+              onPressed: () {
+                setState(() => _selectedKmRange = 5.0); // Reset to default
+                Navigator.pop(context);
+              },
+              child: const Text(
+                "Reset to 5KM",
+                style: TextStyle(color: Colors.red),
+              ),
             ),
-            TextButton(onPressed: () => Navigator.pop(context), child: const Text("Apply", style: TextStyle(color: Color(0xFF4A6D41), fontWeight: FontWeight.bold))),
+            TextButton(
+              onPressed: () => Navigator.pop(context),
+              child: const Text(
+                "Apply",
+                style: TextStyle(
+                  color: Color(0xFF4A6D41),
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ),
           ],
         ),
       ),
@@ -122,19 +141,38 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
   void _showToolsMenu() {
     showModalBottomSheet(
       context: context,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (context) => Column(
         mainAxisSize: MainAxisSize.min,
         children: [
           const SizedBox(height: 10),
-          Container(width: 40, height: 4, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10))),
+          Container(
+            width: 40,
+            height: 4,
+            decoration: BoxDecoration(
+              color: Colors.grey[300],
+              borderRadius: BorderRadius.circular(10),
+            ),
+          ),
           const Padding(
             padding: EdgeInsets.all(15.0),
-            child: Text("Market Tools", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
+            child: Text(
+              "Market Tools",
+              style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+            ),
           ),
           ListTile(
-            leading: Icon(_isComparisonMode ? Icons.close : Icons.compare_arrows, color: Colors.orange),
-            title: Text(_isComparisonMode ? "Stop Comparison Mode" : "Start Comparison Mode"),
+            leading: Icon(
+              _isComparisonMode ? Icons.close : Icons.compare_arrows,
+              color: Colors.orange,
+            ),
+            title: Text(
+              _isComparisonMode
+                  ? "Stop Comparison Mode"
+                  : "Start Comparison Mode",
+            ),
             onTap: () {
               setState(() {
                 _isComparisonMode = !_isComparisonMode;
@@ -144,12 +182,17 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
             },
           ),
           ListTile(
-            leading: const Icon(Icons.location_searching, color: Color(0xFF4A6D41)),
+            leading: const Icon(
+              Icons.location_searching,
+              color: Color(0xFF4A6D41),
+            ),
             title: const Text("Reset Location Range (5KM)"),
             onTap: () {
               setState(() => _selectedKmRange = 5.0);
               Navigator.pop(context);
-              ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Range reset to 5KM")));
+              ScaffoldMessenger.of(context).showSnackBar(
+                const SnackBar(content: Text("Range reset to 5KM")),
+              );
             },
           ),
           const SizedBox(height: 20),
@@ -166,15 +209,29 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
         title: const Text("Logout"),
         content: const Text("Are you sure you want to exit AgriMarket?"),
         actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text("Cancel"),
+          ),
           ElevatedButton(
             onPressed: () async {
               await FirebaseAuth.instance.signOut();
-              if (mounted) {
-                Navigator.pushAndRemoveUntil(context, MaterialPageRoute(builder: (c) => const LoginSelectionScreen()), (r) => false);
+              if (context.mounted) {
+                Navigator.pushAndRemoveUntil(
+                  context,
+                  MaterialPageRoute(
+                    builder: (c) => const LoginSelectionScreen(),
+                  ),
+                  (r) => false,
+                );
               }
             },
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.red, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8))),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: Colors.red,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
             child: const Text("Logout", style: TextStyle(color: Colors.white)),
           ),
         ],
@@ -184,14 +241,18 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
 
   void _toggleCompare(Map<String, dynamic> product) {
     setState(() {
-      bool isSelected = _selectedForCompare.any((item) => item['id'] == product['id']);
+      bool isSelected = _selectedForCompare.any(
+        (item) => item['id'] == product['id'],
+      );
       if (isSelected) {
         _selectedForCompare.removeWhere((item) => item['id'] == product['id']);
       } else {
         if (_selectedForCompare.length < 3) {
           _selectedForCompare.add(product);
         } else {
-          ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Max 3 items allowed")));
+          ScaffoldMessenger.of(
+            context,
+          ).showSnackBar(const SnackBar(content: Text("Max 3 items allowed")));
         }
       }
     });
@@ -207,7 +268,19 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
         elevation: 0,
       ),
       drawer: _buildCustomerDrawer(),
-      bottomNavigationBar: _selectedForCompare.isNotEmpty ? _buildCompareBar() : _buildMarketBottomBar(),
+      floatingActionButton: _selectedForCompare.isEmpty
+          ? FloatingActionButton(
+              onPressed: _showToolsMenu,
+              backgroundColor: const Color(0xFF29A9E8),
+              elevation: 8,
+              shape: const CircleBorder(),
+              child: const Icon(Icons.add, color: Colors.white, size: 34),
+            )
+          : null,
+      floatingActionButtonLocation: FloatingActionButtonLocation.centerDocked,
+      bottomNavigationBar: _selectedForCompare.isNotEmpty
+          ? _buildCompareBar()
+          : _buildMarketBottomBar(),
       body: SingleChildScrollView(
         child: Column(
           children: [
@@ -217,21 +290,32 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
             _buildCategoryFilter(),
 
             StreamBuilder<QuerySnapshot>(
-              stream: FirebaseFirestore.instance.collection('products').snapshots(),
+              stream: FirebaseFirestore.instance
+                  .collection('products')
+                  .snapshots(),
               builder: (context, snapshot) {
-                if (snapshot.hasError) return Center(child: Text("Error: ${snapshot.error}"));
+                if (snapshot.hasError) {
+                  return Center(child: Text("Error: ${snapshot.error}"));
+                }
                 if (snapshot.connectionState == ConnectionState.waiting) {
-                  return const Center(child: CircularProgressIndicator(color: Color(0xFF4A6D41)));
+                  return const Center(
+                    child: CircularProgressIndicator(color: Color(0xFF4A6D41)),
+                  );
                 }
 
                 List<QueryDocumentSnapshot> allDocs = snapshot.data!.docs;
-                DateTime twelveHoursAgo = DateTime.now().subtract(const Duration(hours: 12));
+                DateTime twelveHoursAgo = DateTime.now().subtract(
+                  const Duration(hours: 12),
+                );
 
                 var filteredDocs = allDocs.where((doc) {
                   var data = doc.data() as Map<String, dynamic>;
 
                   // 📍 FIX: Robust parsing for large quantities (4000kg etc)
-                  int stock = (double.tryParse(data['quantity']?.toString() ?? '0') ?? 0).toInt();
+                  int stock =
+                      (double.tryParse(data['quantity']?.toString() ?? '0') ??
+                              0)
+                          .toInt();
 
                   Timestamp? ts = data['timestamp'] as Timestamp?;
 
@@ -242,14 +326,33 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
                   double distance = _getRawDistance(data['lat'], data['lng']);
                   if (distance > _selectedKmRange) return false;
 
-                  bool matchesCategory = _selectedCategory == 'All' || data['type'] == _selectedCategory;
-                  bool matchesSearch = data['name'].toString().toLowerCase().contains(_searchQuery.toLowerCase());
+                  bool matchesCategory =
+                      _selectedCategory == 'All' ||
+                      data['type'] == _selectedCategory;
+                  bool matchesSearch = data['name']
+                      .toString()
+                      .toLowerCase()
+                      .contains(_searchQuery.toLowerCase());
                   return matchesCategory && matchesSearch;
                 }).toList();
 
                 filteredDocs.sort((a, b) {
-                  int stockA = (double.tryParse((a.data() as Map<String, dynamic>)['quantity']?.toString() ?? '0') ?? 0).toInt();
-                  int stockB = (double.tryParse((b.data() as Map<String, dynamic>)['quantity']?.toString() ?? '0') ?? 0).toInt();
+                  int stockA =
+                      (double.tryParse(
+                                (a.data() as Map<String, dynamic>)['quantity']
+                                        ?.toString() ??
+                                    '0',
+                              ) ??
+                              0)
+                          .toInt();
+                  int stockB =
+                      (double.tryParse(
+                                (b.data() as Map<String, dynamic>)['quantity']
+                                        ?.toString() ??
+                                    '0',
+                              ) ??
+                              0)
+                          .toInt();
                   if (stockA > 0 && stockB <= 0) return -1;
                   if (stockA <= 0 && stockB > 0) return 1;
                   return 0;
@@ -274,7 +377,8 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
                   ),
                   itemCount: filteredDocs.length,
                   itemBuilder: (context, index) {
-                    var data = filteredDocs[index].data() as Map<String, dynamic>;
+                    var data =
+                        filteredDocs[index].data() as Map<String, dynamic>;
                     data['id'] = filteredDocs[index].id;
                     return _buildProductCard(data);
                   },
@@ -289,27 +393,83 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
 
   Widget _buildMarketBottomBar() {
     return BottomAppBar(
-      height: 70,
+      height: 86,
       padding: EdgeInsets.zero,
-      child: Row(
-        mainAxisAlignment: MainAxisAlignment.spaceAround,
-        children: [
-          _bottomActionButton(Icons.history, "My Orders", () => Navigator.push(context, MaterialPageRoute(builder: (c) => const MyOrdersScreen()))),
-          _bottomActionButton(Icons.build_circle, "Tools", _showToolsMenu, isCenter: true),
-          _bottomActionButton(Icons.shopping_cart, "Cart", () => Navigator.push(context, MaterialPageRoute(builder: (c) => const CartScreen()))),
-        ],
+      elevation: 12,
+      color: const Color(0xFFFBFCFA),
+      surfaceTintColor: Colors.white,
+      clipBehavior: Clip.antiAlias,
+      notchMargin: 9,
+      shape: const AutomaticNotchedShape(
+        RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(30)),
+        ),
+        CircleBorder(),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: [
+              _bottomActionButton(
+                Icons.receipt_long_outlined,
+                "My Orders",
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (c) => const MyOrdersScreen()),
+                ),
+              ),
+              _bottomActionButton(
+                Icons.chat_bubble_rounded,
+                "Chat",
+                () => Navigator.push(
+                  context,
+            
+                  MaterialPageRoute(builder: (c) =>const CustomerChatScreen(userRole: 'customer')),
+                ),
+              ),
+              const SizedBox(width: 72),
+              _bottomActionButton(
+                Icons.construction_rounded,
+                "Tools",
+                _showToolsMenu,
+              ),
+              _bottomActionButton(
+                Icons.shopping_cart_rounded,
+                "Cart",
+                () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (c) => const CartScreen()),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 
-  Widget _bottomActionButton(IconData icon, String label, VoidCallback onTap, {bool isCenter = false}) {
+  Widget _bottomActionButton(IconData icon, String label, VoidCallback onTap) {
     return InkWell(
       onTap: onTap,
+      borderRadius: BorderRadius.circular(8),
       child: Column(
         mainAxisSize: MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(icon, color: isCenter ? Colors.orange : const Color(0xFF4A6D41), size: isCenter ? 30 : 24),
-          Text(label, style: TextStyle(fontSize: 10, fontWeight: FontWeight.bold, color: Colors.grey[700])),
+          Icon(icon, color: const Color(0xFF4A6D41), size: 25),
+          const SizedBox(height: 4),
+          Text(
+            label,
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+              color: Colors.grey[700],
+            ),
+          ),
         ],
       ),
     );
@@ -323,12 +483,18 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
       child: Row(
         mainAxisAlignment: MainAxisAlignment.spaceBetween,
         children: [
-          Text("${_selectedForCompare.length} items selected", style: const TextStyle(fontWeight: FontWeight.bold)),
+          Text(
+            "${_selectedForCompare.length} items selected",
+            style: const TextStyle(fontWeight: FontWeight.bold),
+          ),
           ElevatedButton(
             style: ElevatedButton.styleFrom(backgroundColor: Colors.orange),
             onPressed: _showComparisonSheet,
-            child: const Text("Compare Now", style: TextStyle(color: Colors.white)),
-          )
+            child: const Text(
+              "Compare Now",
+              style: TextStyle(color: Colors.white),
+            ),
+          ),
         ],
       ),
     );
@@ -343,13 +509,26 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
         initialChildSize: 0.7,
         maxChildSize: 0.9,
         builder: (_, controller) => Container(
-          decoration: const BoxDecoration(color: Colors.white, borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+          decoration: const BoxDecoration(
+            color: Colors.white,
+            borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+          ),
           padding: const EdgeInsets.all(16),
           child: Column(
             children: [
-              Container(width: 50, height: 5, decoration: BoxDecoration(color: Colors.grey[300], borderRadius: BorderRadius.circular(10))),
+              Container(
+                width: 50,
+                height: 5,
+                decoration: BoxDecoration(
+                  color: Colors.grey[300],
+                  borderRadius: BorderRadius.circular(10),
+                ),
+              ),
               const SizedBox(height: 15),
-              const Text("Comparison Analysis", style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+              const Text(
+                "Comparison Analysis",
+                style: TextStyle(fontSize: 20, fontWeight: FontWeight.bold),
+              ),
               const Divider(),
               Expanded(
                 child: SingleChildScrollView(
@@ -358,21 +537,44 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
                   child: DataTable(
                     columns: [
                       const DataColumn(label: Text('Feature')),
-                      ..._selectedForCompare.map((p) => DataColumn(label: Text(p['name']?.toString() ?? 'Item', style: const TextStyle(fontWeight: FontWeight.bold)))),
+                      ..._selectedForCompare.map(
+                        (p) => DataColumn(
+                          label: Text(
+                            p['name']?.toString() ?? 'Item',
+                            style: const TextStyle(fontWeight: FontWeight.bold),
+                          ),
+                        ),
+                      ),
                     ],
                     rows: [
-                      DataRow(cells: [
-                        const DataCell(Text("Price")),
-                        ..._selectedForCompare.map((p) => DataCell(Text("₹${p['price']}"))),
-                      ]),
-                      DataRow(cells: [
-                        const DataCell(Text("Distance")),
-                        ..._selectedForCompare.map((p) => DataCell(Text(_calculateDistance(p['lat'], p['lng'])))),
-                      ]),
-                      DataRow(cells: [
-                        const DataCell(Text("Method")),
-                        ..._selectedForCompare.map((p) => DataCell(Text(p['method']?.toString() ?? "Organic"))),
-                      ]),
+                      DataRow(
+                        cells: [
+                          const DataCell(Text("Price")),
+                          ..._selectedForCompare.map(
+                            (p) => DataCell(Text("₹${p['price']}")),
+                          ),
+                        ],
+                      ),
+                      DataRow(
+                        cells: [
+                          const DataCell(Text("Distance")),
+                          ..._selectedForCompare.map(
+                            (p) => DataCell(
+                              Text(_calculateDistance(p['lat'], p['lng'])),
+                            ),
+                          ),
+                        ],
+                      ),
+                      DataRow(
+                        cells: [
+                          const DataCell(Text("Method")),
+                          ..._selectedForCompare.map(
+                            (p) => DataCell(
+                              Text(p['method']?.toString() ?? "Organic"),
+                            ),
+                          ),
+                        ],
+                      ),
                     ],
                   ),
                 ),
@@ -389,36 +591,56 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
   Widget _buildWinnerCard() {
     if (_selectedForCompare.length < 2) return const SizedBox();
     var best = _selectedForCompare.reduce((a, b) {
-      double scoreA = (double.tryParse(a['price'].toString()) ?? 0) + (_getRawDistance(a['lat'], a['lng']));
-      double scoreB = (double.tryParse(b['price'].toString()) ?? 0) + (_getRawDistance(b['lat'], b['lng']));
+      double scoreA =
+          (double.tryParse(a['price'].toString()) ?? 0) +
+          (_getRawDistance(a['lat'], a['lng']));
+      double scoreB =
+          (double.tryParse(b['price'].toString()) ?? 0) +
+          (_getRawDistance(b['lat'], b['lng']));
       return scoreA < scoreB ? a : b;
     });
     return Container(
       padding: const EdgeInsets.all(15),
-      decoration: BoxDecoration(color: Colors.green[50], borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.green)),
+      decoration: BoxDecoration(
+        color: Colors.green[50],
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: Colors.green),
+      ),
       child: Row(
         children: [
           const Icon(Icons.auto_awesome, color: Colors.green),
           const SizedBox(width: 10),
-          Expanded(child: Text("Best option: ${best['name']} based on price & location.", style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500))),
+          Expanded(
+            child: Text(
+              "Best option: ${best['name']} based on price & location.",
+              style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w500),
+            ),
+          ),
         ],
       ),
     );
   }
 
   Widget _buildProductCard(Map<String, dynamic> data) {
-    String base64Image = (data['images'] as List?)?.isNotEmpty == true ? data['images'][0] : "";
+    String base64Image = (data['images'] as List?)?.isNotEmpty == true
+        ? data['images'][0]
+        : "";
     String dist = _calculateDistance(data['lat'], data['lng']);
-    bool isSelected = _selectedForCompare.any((item) => item['id'] == data['id']);
+    bool isSelected = _selectedForCompare.any(
+      (item) => item['id'] == data['id'],
+    );
 
     // 📍 FIX: Ensure large quantities (4000) are parsed as INT
-    int stock = (double.tryParse(data['quantity']?.toString() ?? '0') ?? 0).toInt();
+    int stock = (double.tryParse(data['quantity']?.toString() ?? '0') ?? 0)
+        .toInt();
 
     return Card(
       elevation: 3,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(12),
-        side: isSelected ? const BorderSide(color: Colors.orange, width: 2) : BorderSide.none,
+        side: isSelected
+            ? const BorderSide(color: Colors.orange, width: 2)
+            : BorderSide.none,
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -427,27 +649,60 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
             child: Stack(
               children: [
                 ClipRRect(
-                  borderRadius: const BorderRadius.vertical(top: Radius.circular(12)),
+                  borderRadius: const BorderRadius.vertical(
+                    top: Radius.circular(12),
+                  ),
                   child: Opacity(
                     opacity: stock <= 0 ? 0.5 : 1.0,
                     child: base64Image.isNotEmpty
-                        ? Image.memory(base64Decode(base64Image), width: double.infinity, height: double.infinity, fit: BoxFit.cover)
-                        : Container(color: Colors.grey[200], child: const Center(child: Icon(Icons.image_not_supported))),
+                        ? Image.memory(
+                            base64Decode(base64Image),
+                            width: double.infinity,
+                            height: double.infinity,
+                            fit: BoxFit.cover,
+                          )
+                        : Container(
+                            color: Colors.grey[200],
+                            child: const Center(
+                              child: Icon(Icons.image_not_supported),
+                            ),
+                          ),
                   ),
                 ),
                 if (stock <= 0)
-                  Center(child: Container(padding: const EdgeInsets.all(6), color: Colors.red.withOpacity(0.8), child: const Text("OUT OF STOCK", style: TextStyle(color: Colors.white, fontWeight: FontWeight.bold, fontSize: 10)))),
+                  Center(
+                    child: Container(
+                      padding: const EdgeInsets.all(6),
+                      color: Colors.red.withValues(alpha: 0.8),
+                      child: const Text(
+                        "OUT OF STOCK",
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontWeight: FontWeight.bold,
+                          fontSize: 10,
+                        ),
+                      ),
+                    ),
+                  ),
 
                 // 📍 Comparison Icon: Only show if comparison mode is ON
                 if (_isComparisonMode)
                   Positioned(
-                    top: 5, right: 5,
+                    top: 5,
+                    right: 5,
                     child: IconButton(
                       onPressed: () => _toggleCompare(data),
-                      icon: Icon(isSelected ? Icons.check_circle : Icons.add_circle_outline, color: isSelected ? Colors.orange : Colors.white),
-                      style: IconButton.styleFrom(backgroundColor: Colors.black26),
+                      icon: Icon(
+                        isSelected
+                            ? Icons.check_circle
+                            : Icons.add_circle_outline,
+                        color: isSelected ? Colors.orange : Colors.white,
+                      ),
+                      style: IconButton.styleFrom(
+                        backgroundColor: Colors.black26,
+                      ),
                     ),
-                  )
+                  ),
               ],
             ),
           ),
@@ -456,12 +711,28 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(data['name']?.toString() ?? "", style: const TextStyle(fontWeight: FontWeight.bold), maxLines: 1),
+                Text(
+                  data['name']?.toString() ?? "",
+                  style: const TextStyle(fontWeight: FontWeight.bold),
+                  maxLines: 1,
+                ),
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text("₹${data['price']}", style: const TextStyle(color: Colors.green, fontWeight: FontWeight.bold)),
-                    Text(dist, style: const TextStyle(fontSize: 10, color: Colors.blueGrey)),
+                    Text(
+                      "₹${data['price']}",
+                      style: const TextStyle(
+                        color: Colors.green,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
+                    Text(
+                      dist,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: Colors.blueGrey,
+                      ),
+                    ),
                   ],
                 ),
                 const SizedBox(height: 5),
@@ -469,13 +740,30 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
                   children: [
                     Expanded(
                       child: ElevatedButton(
-                        onPressed: stock <= 0 ? null : () => Navigator.push(context, MaterialPageRoute(builder: (c) => ProductDetailsScreen(productData: data))),
-                        style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF4A6D41), minimumSize: const Size(0, 30)),
-                        child: Text(stock <= 0 ? "Unavailable" : "View", style: const TextStyle(color: Colors.white, fontSize: 11)),
+                        onPressed: stock <= 0
+                            ? null
+                            : () => Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (c) =>
+                                      ProductDetailsScreen(productData: data),
+                                ),
+                              ),
+                        style: ElevatedButton.styleFrom(
+                          backgroundColor: const Color(0xFF4A6D41),
+                          minimumSize: const Size(0, 30),
+                        ),
+                        child: Text(
+                          stock <= 0 ? "Unavailable" : "View",
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 11,
+                          ),
+                        ),
                       ),
                     ),
                   ],
-                )
+                ),
               ],
             ),
           ),
@@ -491,19 +779,39 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
         margin: const EdgeInsets.all(12),
         padding: const EdgeInsets.all(16),
         decoration: BoxDecoration(
-            gradient: LinearGradient(colors: [Colors.green.shade50, Colors.green.shade100]),
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: Colors.green.shade200)
+          gradient: LinearGradient(
+            colors: [Colors.green.shade50, Colors.green.shade100],
+          ),
+          borderRadius: BorderRadius.circular(20),
+          border: Border.all(color: Colors.green.shade200),
         ),
         child: Row(
           children: [
             const Icon(Icons.people_alt, color: Color(0xFF4A6D41), size: 30),
             const SizedBox(width: 12),
-            Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-              const Text("Nearby Farmers", style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold, color: Color(0xFF4A6D41))),
-              Text("Search radius: ${_selectedKmRange.toStringAsFixed(1)} KM", style: const TextStyle(color: Colors.blueGrey, fontSize: 11)),
-            ])),
-            const Icon(Icons.tune, color: Color(0xFF4A6D41))
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  const Text(
+                    "Nearby Farmers",
+                    style: TextStyle(
+                      fontSize: 16,
+                      fontWeight: FontWeight.bold,
+                      color: Color(0xFF4A6D41),
+                    ),
+                  ),
+                  Text(
+                    "Search radius: ${_selectedKmRange.toStringAsFixed(1)} KM",
+                    style: const TextStyle(
+                      color: Colors.blueGrey,
+                      fontSize: 11,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            const Icon(Icons.tune, color: Color(0xFF4A6D41)),
           ],
         ),
       ),
@@ -514,15 +822,38 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
     return Container(
       margin: const EdgeInsets.symmetric(horizontal: 12),
       padding: const EdgeInsets.all(16),
-      decoration: BoxDecoration(color: const Color(0xFFFDECEC), borderRadius: BorderRadius.circular(20)),
+      decoration: BoxDecoration(
+        color: const Color(0xFFFDECEC),
+        borderRadius: BorderRadius.circular(20),
+      ),
       child: Row(
         children: [
-          Expanded(child: Column(crossAxisAlignment: CrossAxisAlignment.start, children: [
-            const Text("Verified Top Farmers", style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold)),
-            const Text("Premium local harvest.", style: TextStyle(fontSize: 12, color: Colors.grey)),
-            const SizedBox(height: 10),
-            ElevatedButton(onPressed: () {}, style: ElevatedButton.styleFrom(backgroundColor: Colors.black), child: const Text("View All", style: TextStyle(color: Colors.white))),
-          ])),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  "Verified Top Farmers",
+                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.bold),
+                ),
+                const Text(
+                  "Premium local harvest.",
+                  style: TextStyle(fontSize: 12, color: Colors.grey),
+                ),
+                const SizedBox(height: 10),
+                ElevatedButton(
+                  onPressed: () {},
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.black,
+                  ),
+                  child: const Text(
+                    "View All",
+                    style: TextStyle(color: Colors.white),
+                  ),
+                ),
+              ],
+            ),
+          ),
           const Icon(Icons.verified_user, size: 60, color: Colors.redAccent),
         ],
       ),
@@ -539,8 +870,12 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
         decoration: InputDecoration(
           hintText: "Search for crops...",
           prefixIcon: const Icon(Icons.search),
-          fillColor: Colors.white, filled: true,
-          border: OutlineInputBorder(borderRadius: BorderRadius.circular(10), borderSide: BorderSide.none),
+          fillColor: Colors.white,
+          filled: true,
+          border: OutlineInputBorder(
+            borderRadius: BorderRadius.circular(10),
+            borderSide: BorderSide.none,
+          ),
           contentPadding: EdgeInsets.zero,
         ),
       ),
@@ -561,9 +896,12 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
             child: ChoiceChip(
               label: Text(categories[index]),
               selected: isSelected,
-              onSelected: (val) => setState(() => _selectedCategory = categories[index]),
+              onSelected: (val) =>
+                  setState(() => _selectedCategory = categories[index]),
               selectedColor: const Color(0xFF4A6D41),
-              labelStyle: TextStyle(color: isSelected ? Colors.white : Colors.black),
+              labelStyle: TextStyle(
+                color: isSelected ? Colors.white : Colors.black,
+              ),
             ),
           );
         },
@@ -575,7 +913,10 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
     final user = FirebaseAuth.instance.currentUser;
     return Drawer(
       child: StreamBuilder<DocumentSnapshot>(
-        stream: FirebaseFirestore.instance.collection('users').doc(user?.email).snapshots(),
+        stream: FirebaseFirestore.instance
+            .collection('users')
+            .doc(user?.email)
+            .snapshots(),
         builder: (context, snapshot) {
           var userData = snapshot.data?.data() as Map<String, dynamic>?;
           return Column(
@@ -586,21 +927,71 @@ class _CustomerMarketScreenState extends State<CustomerMarketScreen> {
                 accountEmail: Text(user?.email ?? ""),
                 currentAccountPicture: CircleAvatar(
                   backgroundColor: Colors.white,
-                  backgroundImage: (userData?['imageUrl'] != null && userData!['imageUrl'].toString().isNotEmpty)
-                      ? MemoryImage(base64Decode(userData['imageUrl'].toString()))
+                  backgroundImage:
+                      (userData?['imageUrl'] != null &&
+                          userData!['imageUrl'].toString().isNotEmpty)
+                      ? MemoryImage(
+                          base64Decode(userData['imageUrl'].toString()),
+                        )
                       : null,
-                  child: (userData?['imageUrl'] == null || userData!['imageUrl'].toString().isEmpty)
-                      ? const Icon(Icons.person, size: 40, color: Color(0xFF4A6D41))
+                  child:
+                      (userData?['imageUrl'] == null ||
+                          userData!['imageUrl'].toString().isEmpty)
+                      ? const Icon(
+                          Icons.person,
+                          size: 40,
+                          color: Color(0xFF4A6D41),
+                        )
                       : null,
                 ),
               ),
-              ListTile(leading: const Icon(Icons.person), title: const Text("Profile"), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (c) => ProfileScreen(role: userData?['role']?.toString() ?? 'customer')))),
-              ListTile(leading: const Icon(Icons.edit), title: const Text("Edit Profile"), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (c) => EditProfileScreen(role: userData?['role']?.toString() ?? 'customer')))),
-              ListTile(leading: const Icon(Icons.history), title: const Text("My Orders"), onTap: () => Navigator.push(context, MaterialPageRoute(builder: (c) => const MyOrdersScreen()))),
+              ListTile(
+                leading: const Icon(Icons.person),
+                title: const Text("Profile"),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (c) => ProfileScreen(
+                      role: userData?['role']?.toString() ?? 'customer',
+                    ),
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.edit),
+                title: const Text("Edit Profile"),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (c) => EditProfileScreen(
+                      role: userData?['role']?.toString() ?? 'customer',
+                    ),
+                  ),
+                ),
+              ),
+              ListTile(
+                leading: const Icon(Icons.history),
+                title: const Text("My Orders"),
+                onTap: () => Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (c) => const MyOrdersScreen()),
+                ),
+              ),
               if (userData?['role'] == 'farmer')
-                ListTile(leading: const Icon(Icons.dashboard, color: Colors.orange), title: const Text("Farmer Dashboard"), onTap: () => Navigator.pushReplacement(context, MaterialPageRoute(builder: (c) => const HomeScreen()))),
+                ListTile(
+                  leading: const Icon(Icons.dashboard, color: Colors.orange),
+                  title: const Text("Farmer Dashboard"),
+                  onTap: () => Navigator.pushReplacement(
+                    context,
+                    MaterialPageRoute(builder: (c) => const HomeScreen()),
+                  ),
+                ),
               const Spacer(),
-              ListTile(leading: const Icon(Icons.logout, color: Colors.red), title: const Text("Logout"), onTap: _showLogoutPopup),
+              ListTile(
+                leading: const Icon(Icons.logout, color: Colors.red),
+                title: const Text("Logout"),
+                onTap: _showLogoutPopup,
+              ),
               const SizedBox(height: 20),
             ],
           );

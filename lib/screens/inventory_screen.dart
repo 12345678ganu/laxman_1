@@ -3,7 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import '../translations.dart';
-import 'add_product_screen.dart';
+import 'add_crop_screen.dart';
 
 class InventoryScreen extends StatefulWidget {
   final List? products;

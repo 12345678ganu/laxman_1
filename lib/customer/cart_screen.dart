@@ -4,6 +4,8 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 
+import '../notification_request_service.dart';
+
 // Global cart list
 List<Map<String, dynamic>> globalCart = [];
 
@@ -47,7 +49,10 @@ class _CartScreenState extends State<CartScreen> {
     final grouped = <String, Map<String, dynamic>>{};
 
     for (final item in items) {
-      final farmerEmail = _toText(item['farmerEmail'], fallback: 'unknown-farmer');
+      final farmerEmail = _toText(
+        item['farmerEmail'],
+        fallback: 'unknown-farmer',
+      );
       final group = grouped.putIfAbsent(farmerEmail, () {
         return {
           'farmerEmail': farmerEmail,
@@ -66,9 +71,12 @@ class _CartScreenState extends State<CartScreen> {
         group['farmerPhone'] = _toText(item['farmerPhone'] ?? item['phone']);
       }
       if (_toText(group['farmerAddress']).isEmpty) {
-        group['farmerAddress'] = _toText(item['farmerAddress'] ?? item['address']);
+        group['farmerAddress'] = _toText(
+          item['farmerAddress'] ?? item['address'],
+        );
       }
-      if (_toText(group['farmerName']).isEmpty || group['farmerName'] == 'Farmer') {
+      if (_toText(group['farmerName']).isEmpty ||
+          group['farmerName'] == 'Farmer') {
         group['farmerName'] = _sellerNameFrom(item);
       }
     }
@@ -79,7 +87,8 @@ class _CartScreenState extends State<CartScreen> {
   double get subtotal {
     return globalCart.fold<double>(
       0,
-      (sum, item) => sum + (_toDouble(item['price']) * _toInt(item['cartQty'])),
+      (total, item) =>
+          total + (_toDouble(item['price']) * _toInt(item['cartQty'])),
     );
   }
 
@@ -133,7 +142,10 @@ class _CartScreenState extends State<CartScreen> {
       final userEmail = user.email;
       final customerSnap = userEmail == null
           ? null
-          : await FirebaseFirestore.instance.collection('users').doc(userEmail).get();
+          : await FirebaseFirestore.instance
+                .collection('users')
+                .doc(userEmail)
+                .get();
       final customerData = customerSnap?.data() ?? <String, dynamic>{};
 
       final customerName = _toText(
@@ -151,7 +163,8 @@ class _CartScreenState extends State<CartScreen> {
 
       final farmerDocs = await Future.wait(
         farmerEmails.map(
-          (email) => FirebaseFirestore.instance.collection('users').doc(email).get(),
+          (email) =>
+              FirebaseFirestore.instance.collection('users').doc(email).get(),
         ),
       );
 
@@ -165,10 +178,13 @@ class _CartScreenState extends State<CartScreen> {
       for (final rawItem in globalCart) {
         final item = Map<String, dynamic>.from(rawItem);
         final farmerEmail = _toText(item['farmerEmail']);
-        final farmerProfile = farmerProfiles[farmerEmail] ?? <String, dynamic>{};
+        final farmerProfile =
+            farmerProfiles[farmerEmail] ?? <String, dynamic>{};
         final isDeliveryAvailable = item['isDeliveryAvailable'] ?? false;
         final deliveryCharge = _toDouble(item['deliveryCharge']);
-        final chargeApplied = isDeliveryAvailable && !appliedDeliveryFarmers.contains(farmerEmail);
+        final chargeApplied =
+            isDeliveryAvailable &&
+            !appliedDeliveryFarmers.contains(farmerEmail);
 
         if (chargeApplied) {
           appliedDeliveryFarmers.add(farmerEmail);
@@ -188,7 +204,9 @@ class _CartScreenState extends State<CartScreen> {
             fallback: 'N/A',
           ),
           'farmerAddress': _toText(
-            farmerProfile['address'] ?? item['farmerAddress'] ?? item['address'],
+            farmerProfile['address'] ??
+                item['farmerAddress'] ??
+                item['address'],
             fallback: 'N/A',
           ),
           'deliveryCharge': deliveryCharge,
@@ -201,7 +219,7 @@ class _CartScreenState extends State<CartScreen> {
         final groupItems = group['items'] as List<Map<String, dynamic>>;
         final itemCount = groupItems.fold<int>(
           0,
-          (sum, item) => sum + _toInt(item['cartQty']),
+          (total, item) => total + _toInt(item['cartQty']),
         );
 
         return {
@@ -239,11 +257,15 @@ class _CartScreenState extends State<CartScreen> {
         'timestamp': FieldValue.serverTimestamp(),
       };
 
-      final orderRef = FirebaseFirestore.instance.collection('orders').doc(orderId);
+      final orderRef = FirebaseFirestore.instance
+          .collection('orders')
+          .doc(orderId);
       batch.set(orderRef, orderData);
 
       for (final item in enrichedItems) {
-        final farmerOrderRef = FirebaseFirestore.instance.collection('farmer_orders').doc();
+        final farmerOrderRef = FirebaseFirestore.instance
+            .collection('farmer_orders')
+            .doc();
         batch.set(farmerOrderRef, {
           'mainOrderId': orderId,
           'farmerEmail': item['farmerEmail'],
@@ -262,13 +284,24 @@ class _CartScreenState extends State<CartScreen> {
           'timestamp': FieldValue.serverTimestamp(),
         });
 
-        final productRef = FirebaseFirestore.instance.collection('products').doc(item['id']);
+        final productRef = FirebaseFirestore.instance
+            .collection('products')
+            .doc(item['id']);
         batch.update(productRef, {
           'quantity': FieldValue.increment(-_toInt(item['cartQty'])),
         });
       }
 
       await batch.commit();
+
+      for (final item in enrichedItems) {
+        await NotificationRequestService.notifyFarmerNewCustomerOrder(
+          farmerEmail: item['farmerEmail']?.toString(),
+          orderId: orderId,
+          productName: _toText(item['name'], fallback: 'your crop'),
+          customerName: customerName,
+        );
+      }
 
       if (!mounted) return;
 
@@ -282,7 +315,10 @@ class _CartScreenState extends State<CartScreen> {
       setState(() => _isProcessing = false);
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
-          SnackBar(content: Text("Request Error: $e"), backgroundColor: Colors.red),
+          SnackBar(
+            content: Text("Request Error: $e"),
+            backgroundColor: Colors.red,
+          ),
         );
       }
     }
@@ -351,7 +387,7 @@ class _CartScreenState extends State<CartScreen> {
         width: 34,
         height: 34,
         decoration: BoxDecoration(
-          color: color.withOpacity(0.10),
+          color: color.withValues(alpha: 0.10),
           borderRadius: BorderRadius.circular(12),
         ),
         child: Icon(icon, color: color, size: 18),
@@ -491,7 +527,7 @@ class _CartScreenState extends State<CartScreen> {
         borderRadius: BorderRadius.circular(24),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.04),
+            color: Colors.black.withValues(alpha: 0.04),
             blurRadius: 18,
             offset: const Offset(0, 8),
           ),
@@ -557,7 +593,9 @@ class _CartScreenState extends State<CartScreen> {
             width: double.infinity,
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: isDelivery ? const Color(0xFFF1F8F1) : const Color(0xFFFFF7E8),
+              color: isDelivery
+                  ? const Color(0xFFF1F8F1)
+                  : const Color(0xFFFFF7E8),
               borderRadius: BorderRadius.circular(16),
             ),
             child: Row(
@@ -567,7 +605,9 @@ class _CartScreenState extends State<CartScreen> {
                   isDelivery
                       ? Icons.local_shipping_outlined
                       : Icons.store_mall_directory_outlined,
-                  color: isDelivery ? const Color(0xFF2E7D32) : const Color(0xFFE69500),
+                  color: isDelivery
+                      ? const Color(0xFF2E7D32)
+                      : const Color(0xFFE69500),
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -576,7 +616,9 @@ class _CartScreenState extends State<CartScreen> {
                         ? "Delivery charge ₹${deliveryCharge.toStringAsFixed(2)} will be added once for this seller."
                         : "Pickup order for this seller. No extra delivery charge will be added.",
                     style: TextStyle(
-                      color: isDelivery ? const Color(0xFF2E7D32) : const Color(0xFF9A6B00),
+                      color: isDelivery
+                          ? const Color(0xFF2E7D32)
+                          : const Color(0xFF9A6B00),
                       fontWeight: FontWeight.w600,
                     ),
                   ),
@@ -641,9 +683,7 @@ class _CartScreenState extends State<CartScreen> {
         Text(label, style: style),
         Text(
           "₹${amount.toStringAsFixed(2)}",
-          style: style.copyWith(
-            color: valueColor ?? const Color(0xFF1E2A22),
-          ),
+          style: style.copyWith(color: valueColor ?? const Color(0xFF1E2A22)),
         ),
       ],
     );
@@ -657,7 +697,7 @@ class _CartScreenState extends State<CartScreen> {
         borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.08),
+            color: Colors.black.withValues(alpha: 0.08),
             blurRadius: 24,
             offset: const Offset(0, -6),
           ),
@@ -675,17 +715,16 @@ class _CartScreenState extends State<CartScreen> {
               valueColor: const Color(0xFF2E7D32),
             ),
             const Divider(height: 24),
-            _summaryRow(
-              "Total Amount",
-              grandTotal,
-              isBold: true,
-            ),
+            _summaryRow("Total Amount", grandTotal, isBold: true),
             const SizedBox(height: 16),
             SizedBox(
               width: double.infinity,
               child: ElevatedButton.icon(
                 onPressed: _processRequestToSell,
-                icon: const Icon(Icons.shopping_bag_outlined, color: Colors.white),
+                icon: const Icon(
+                  Icons.shopping_bag_outlined,
+                  color: Colors.white,
+                ),
                 label: const Text(
                   "Place Order Request",
                   style: TextStyle(
@@ -723,22 +762,22 @@ class _CartScreenState extends State<CartScreen> {
               child: CircularProgressIndicator(color: Color(0xFF4A6D41)),
             )
           : globalCart.isEmpty
-              ? const Center(child: Text("Your cart is empty"))
-              : Column(
-                  children: [
-                    _buildHeaderStrip(),
-                    Expanded(
-                      child: ListView(
-                        padding: const EdgeInsets.all(16),
-                        physics: const BouncingScrollPhysics(),
-                        children: sellerGroups
-                            .map((group) => _buildSellerSection(group))
-                            .toList(),
-                      ),
-                    ),
-                    _buildBottomSummary(),
-                  ],
+          ? const Center(child: Text("Your cart is empty"))
+          : Column(
+              children: [
+                _buildHeaderStrip(),
+                Expanded(
+                  child: ListView(
+                    padding: const EdgeInsets.all(16),
+                    physics: const BouncingScrollPhysics(),
+                    children: sellerGroups
+                        .map((group) => _buildSellerSection(group))
+                        .toList(),
+                  ),
                 ),
+                _buildBottomSummary(),
+              ],
+            ),
     );
   }
 }

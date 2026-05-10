@@ -4,8 +4,9 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'registration_screen.dart';
+import 'forgot_password_screen.dart';
 import '../translations.dart';
-import '../Store/store_dashboard_screen.dart';
+import '../store/store_dashboard_screen.dart';
 import 'home_screen.dart';
 import '../customer/customer_market_screen.dart';
 
@@ -31,6 +32,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   Future<void> _loadSavedCredentials() async {
     final prefs = await SharedPreferences.getInstance();
+    if (!mounted) return;
     setState(() {
       _emailController.text = prefs.getString('saved_email') ?? "";
       _passwordController.text = prefs.getString('saved_password') ?? "";
@@ -38,36 +40,21 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   Future<void> _handleForgotPassword() async {
-    if (_emailController.text.isEmpty) {
-      _showError(AppTranslations.translate(context, 'enter_email_first'));
-      return;
-    }
-
-    setState(() => _isLoading = true);
-    try {
-      await FirebaseAuth.instance.sendPasswordResetEmail(
-        email: _emailController.text.trim(),
-      );
-
-      if (!mounted) return;
-      showDialog(
-        context: context,
-        builder: (context) => AlertDialog(
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-          title: Text(AppTranslations.translate(context, 'reset_link_sent')),
-          content: Text("${AppTranslations.translate(context, 'check_email_msg')} ${_emailController.text}"),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(context),
-              child: const Text("OK"),
-            ),
-          ],
+    final resetEmail = await Navigator.push<String>(
+      context,
+      MaterialPageRoute(
+        builder: (context) => ForgotPasswordScreen(
+          role: widget.role,
+          initialEmail: _emailController.text.trim(),
         ),
-      );
-    } on FirebaseAuthException catch (e) {
-      _showError(e.message ?? "Error sending reset email");
-    } finally {
-      if (mounted) setState(() => _isLoading = false);
+      ),
+    );
+
+    if (resetEmail != null && mounted) {
+      setState(() {
+        _emailController.text = resetEmail;
+        _passwordController.clear();
+      });
     }
   }
 
@@ -80,13 +67,15 @@ class _LoginScreenState extends State<LoginScreen> {
         return;
       }
 
-      final GoogleSignInAuthentication googleAuth = await googleUser.authentication;
+      final GoogleSignInAuthentication googleAuth =
+          await googleUser.authentication;
       final AuthCredential credential = GoogleAuthProvider.credential(
         accessToken: googleAuth.accessToken,
         idToken: googleAuth.idToken,
       );
 
-      UserCredential userCredential = await FirebaseAuth.instance.signInWithCredential(credential);
+      UserCredential userCredential = await FirebaseAuth.instance
+          .signInWithCredential(credential);
 
       DocumentSnapshot userDoc = await FirebaseFirestore.instance
           .collection('users')
@@ -100,14 +89,17 @@ class _LoginScreenState extends State<LoginScreen> {
         } else {
           await FirebaseAuth.instance.signOut();
           await GoogleSignIn().signOut();
+          if (!mounted) return;
           _showAccessDeniedDialog(userRole);
         }
       } else {
         await FirebaseAuth.instance.signOut();
         await GoogleSignIn().signOut();
+        if (!mounted) return;
         _showError(AppTranslations.translate(context, 'account_not_found'));
       }
     } catch (e) {
+      if (!mounted) return;
       _showError("Google Error: $e");
     } finally {
       if (mounted) setState(() => _isLoading = false);
@@ -122,13 +114,13 @@ class _LoginScreenState extends State<LoginScreen> {
     } else if (role == 'customer') {
       destination = const CustomerMarketScreen();
     } else {
-      destination = const StoreScreen();
+      destination = const FertilizerShopScreen();
     }
 
     Navigator.pushAndRemoveUntil(
       context,
       MaterialPageRoute(builder: (context) => destination),
-          (route) => false,
+      (route) => false,
     );
   }
 
@@ -140,12 +132,18 @@ class _LoginScreenState extends State<LoginScreen> {
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
         title: Row(
           children: [
-            const Icon(Icons.report_problem_rounded, color: Colors.red, size: 28),
+            const Icon(
+              Icons.report_problem_rounded,
+              color: Colors.red,
+              size: 28,
+            ),
             const SizedBox(width: 10),
             Text(AppTranslations.translate(context, 'access_denied')),
           ],
         ),
-        content: Text("${AppTranslations.translate(context, 'role_mismatch_error')} $registeredRole."),
+        content: Text(
+          "${AppTranslations.translate(context, 'role_mismatch_error')} $registeredRole.",
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(context),
@@ -166,9 +164,9 @@ class _LoginScreenState extends State<LoginScreen> {
     try {
       UserCredential userCredential = await FirebaseAuth.instance
           .signInWithEmailAndPassword(
-        email: _emailController.text.trim(),
-        password: _passwordController.text.trim(),
-      );
+            email: _emailController.text.trim(),
+            password: _passwordController.text.trim(),
+          );
 
       DocumentSnapshot userDoc = await FirebaseFirestore.instance
           .collection('users')
@@ -178,9 +176,16 @@ class _LoginScreenState extends State<LoginScreen> {
       if (userDoc.exists) {
         String userRole = userDoc['role'];
         if (userRole == widget.role) {
+          final prefs = await SharedPreferences.getInstance();
+          await prefs.setString('saved_email', _emailController.text.trim());
+          await prefs.setString(
+            'saved_password',
+            _passwordController.text.trim(),
+          );
           _navigateToDashboard(userRole);
         } else {
           await FirebaseAuth.instance.signOut();
+          if (!mounted) return;
           _showAccessDeniedDialog(userRole);
         }
       } else {
@@ -200,11 +205,20 @@ class _LoginScreenState extends State<LoginScreen> {
   }
 
   @override
+  void dispose() {
+    _emailController.dispose();
+    _passwordController.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     // 📍 DYNAMIC THEME: Now correctly responds to the widget.role
     final themeColor = widget.role == 'farmer'
         ? const Color(0xFF4A6D41)
-        : widget.role == 'store' ? Colors.blue.shade800 : Colors.orange.shade800;
+        : widget.role == 'store'
+        ? Colors.blue.shade800
+        : Colors.orange.shade800;
 
     return Scaffold(
       backgroundColor: Colors.white,
@@ -239,7 +253,9 @@ class _LoginScreenState extends State<LoginScreen> {
               decoration: InputDecoration(
                 labelText: AppTranslations.translate(context, 'Email'),
                 prefixIcon: Icon(Icons.email, color: themeColor),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
             const SizedBox(height: 20),
@@ -251,10 +267,15 @@ class _LoginScreenState extends State<LoginScreen> {
                 labelText: AppTranslations.translate(context, 'password'),
                 prefixIcon: Icon(Icons.lock, color: themeColor),
                 suffixIcon: IconButton(
-                  icon: Icon(_obscurePassword ? Icons.visibility_off : Icons.visibility),
-                  onPressed: () => setState(() => _obscurePassword = !_obscurePassword),
+                  icon: Icon(
+                    _obscurePassword ? Icons.visibility_off : Icons.visibility,
+                  ),
+                  onPressed: () =>
+                      setState(() => _obscurePassword = !_obscurePassword),
                 ),
-                border: OutlineInputBorder(borderRadius: BorderRadius.circular(12)),
+                border: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
 
@@ -264,7 +285,10 @@ class _LoginScreenState extends State<LoginScreen> {
                 onPressed: _isLoading ? null : _handleForgotPassword,
                 child: Text(
                   AppTranslations.translate(context, 'forgot_password'),
-                  style: TextStyle(color: themeColor, fontWeight: FontWeight.bold),
+                  style: TextStyle(
+                    color: themeColor,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ),
             ),
@@ -276,14 +300,20 @@ class _LoginScreenState extends State<LoginScreen> {
               style: ElevatedButton.styleFrom(
                 backgroundColor: themeColor,
                 minimumSize: const Size(double.infinity, 60),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
               child: _isLoading
                   ? const CircularProgressIndicator(color: Colors.white)
                   : Text(
-                AppTranslations.translate(context, 'login').toUpperCase(),
-                style: const TextStyle(color: Colors.white, fontSize: 18, fontWeight: FontWeight.bold),
-              ),
+                      AppTranslations.translate(context, 'login').toUpperCase(),
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 18,
+                        fontWeight: FontWeight.bold,
+                      ),
+                    ),
             ),
 
             const SizedBox(height: 25),
@@ -301,15 +331,25 @@ class _LoginScreenState extends State<LoginScreen> {
 
             OutlinedButton.icon(
               onPressed: _isLoading ? null : _handleGoogleSignIn,
-              icon: const Icon(Icons.g_mobiledata, size: 30, color: Colors.black), // Simplified for brevity
+              icon: const Icon(
+                Icons.g_mobiledata,
+                size: 30,
+                color: Colors.black,
+              ), // Simplified for brevity
               label: Text(
                 AppTranslations.translate(context, 'continue_with_google'),
-                style: const TextStyle(color: Colors.black, fontWeight: FontWeight.bold, fontSize: 16),
+                style: const TextStyle(
+                  color: Colors.black,
+                  fontWeight: FontWeight.bold,
+                  fontSize: 16,
+                ),
               ),
               style: OutlinedButton.styleFrom(
                 minimumSize: const Size(double.infinity, 60),
                 side: const BorderSide(color: Colors.black, width: 2),
-                shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(12),
+                ),
               ),
             ),
 
@@ -318,20 +358,26 @@ class _LoginScreenState extends State<LoginScreen> {
             Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                Text("${AppTranslations.translate(context, 'NEW ')} ${AppTranslations.translate(context, widget.role)}?"),
+                Text(
+                  "${AppTranslations.translate(context, 'NEW ')} ${AppTranslations.translate(context, widget.role)}?",
+                ),
                 TextButton(
                   onPressed: () {
                     // 📍 CONTINUITY: Opens registration with the same role
                     Navigator.push(
                       context,
                       MaterialPageRoute(
-                        builder: (context) => RegistrationScreen(role: widget.role),
+                        builder: (context) =>
+                            RegistrationScreen(role: widget.role),
                       ),
                     );
                   },
                   child: Text(
                     AppTranslations.translate(context, 'create account'),
-                    style: TextStyle(color: themeColor, fontWeight: FontWeight.bold),
+                    style: TextStyle(
+                      color: themeColor,
+                      fontWeight: FontWeight.bold,
+                    ),
                   ),
                 ),
               ],

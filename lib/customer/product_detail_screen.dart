@@ -6,6 +6,8 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:url_launcher/url_launcher.dart';
 import '../translations.dart';
 import 'cart_screen.dart';
+// Note: Ensure you have your ChatScreen or ChatController imported here
+// import 'chat_screen.dart';
 
 class ProductDetailsScreen extends StatefulWidget {
   final Map<String, dynamic> productData;
@@ -25,6 +27,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
   @override
   void initState() {
     super.initState();
+    // Check if product is already in the global cart
     int index = globalCart.indexWhere((item) => item['id'] == widget.productData['id']);
     if (index != -1) {
       _quantity = globalCart[index]['cartQty'];
@@ -62,55 +65,49 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     }
   }
 
-  void _updateCart() {
+  // 📍 UPDATED: Added Firestore cart sync logic
+  void _updateCart() async {
+    final user = FirebaseAuth.instance.currentUser;
+
+    // 1. Update Global List
     int index = globalCart.indexWhere((item) => item['id'] == widget.productData['id']);
-    if (index != -1) {
-      setState(() {
-        globalCart[index]['cartQty'] = _quantity;
-      });
-    } else {
+    if (index == -1) {
       Map<String, dynamic> cartItem = Map.from(widget.productData);
       cartItem['cartQty'] = _quantity;
       globalCart.add(cartItem);
+
+      // 2. Sync with Firestore if user is logged in
+      if (user != null) {
+        await FirebaseFirestore.instance.collection('cart').add({
+          'productId': widget.productData['id'],
+          'name': widget.productData['name'],
+          'price': widget.productData['price'],
+          'quantity': _quantity,
+          'buyerEmail': user.email,
+          'timestamp': FieldValue.serverTimestamp(),
+        });
+      }
+
       setState(() => _isAddedToCart = true);
+      ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(content: Text("Added to Cart!"), duration: Duration(seconds: 1))
+      );
     }
-    ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Added to Cart"), duration: Duration(seconds: 1)));
   }
 
-  void _confirmCall(String phoneNumber) {
-    if (phoneNumber.isEmpty || phoneNumber == "null") {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Farmer phone number not available")));
+  // 📍 NEW: Chat with Farmer Logic
+  void _navigateToChat() {
+    String farmerId = widget.productData['farmerId'] ?? "";
+    String farmerName = widget.productData['farmerName'] ?? "Farmer";
+
+    if (farmerId.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Farmer chat not available")));
       return;
     }
 
-    showDialog(
-      context: context,
-      builder: (context) => AlertDialog(
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(15)),
-        title: const Text("Call Farmer?"),
-        content: Text("Do you want to call $phoneNumber?"),
-        actions: [
-          TextButton(onPressed: () => Navigator.pop(context), child: const Text("Cancel")),
-          ElevatedButton(
-            onPressed: () {
-              Navigator.pop(context);
-              _makeCall(phoneNumber);
-            },
-            style: ElevatedButton.styleFrom(backgroundColor: Colors.blue),
-            child: const Text("Call Now", style: TextStyle(color: Colors.white)),
-          ),
-        ],
-      ),
-    );
-  }
-
-  void _makeCall(String phoneNumber) async {
-    final Uri launchUri = Uri(scheme: 'tel', path: phoneNumber);
-    if (await canLaunchUrl(launchUri)) {
-      await launchUrl(launchUri);
-    } else {
-      ScaffoldMessenger.of(context).showSnackBar(const SnackBar(content: Text("Could not launch dialer")));
-    }
+    // Replace this with your actual Chat Screen navigation
+    print("Navigating to chat with: $farmerId");
+    // Navigator.push(context, MaterialPageRoute(builder: (c) => ChatRoom(receiverId: farmerId, receiverName: farmerName)));
   }
 
   void _submitReview() async {
@@ -121,7 +118,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
       return;
     }
 
-    String farmerEmail = widget.productData['farmerEmail'].toString().trim();
+    String farmerEmail = widget.productData['farmerEmail']?.toString().trim() ?? "";
     await FirebaseFirestore.instance.collection('reviews').add({
       'farmerEmail': farmerEmail,
       'farmerId': widget.productData['farmerId'],
@@ -172,10 +169,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
             stock = (num.tryParse(data['quantity'].toString()) ?? 0);
           }
 
-          // Safety check: reset quantity if it exceeds current live stock
-          if (_quantity > stock && stock > 0) {
-            _quantity = stock.toInt();
-          }
+          if (_quantity > stock && stock > 0) _quantity = stock.toInt();
 
           return SingleChildScrollView(
             child: Column(
@@ -213,6 +207,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
       ),
     );
   }
+
+  // --- UI WIDGETS ---
 
   Widget _buildImageHeader(String base64Image, String method) {
     return Stack(
@@ -289,8 +285,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
           if (isDelivery) ...[
             const SizedBox(height: 8),
             Text("Charges: ₹$charge", style: const TextStyle(fontWeight: FontWeight.w600)),
-            if (req.isNotEmpty)
-              Text("Requirement: $req", style: const TextStyle(fontSize: 13, color: Colors.black54)),
+            if (req.isNotEmpty) Text("Requirement: $req", style: const TextStyle(fontSize: 13, color: Colors.black54)),
           ]
         ],
       ),
@@ -330,9 +325,8 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
     );
   }
 
+  // 📍 UPDATED: Combined Chat Logic & Dynamic Button Transformation
   Widget _buildActionButtons(num stock, String unit) {
-    String phone = widget.productData['phone']?.toString() ?? "";
-
     return Column(
       children: [
         if (!_isAddedToCart && stock > 0) ...[
@@ -361,28 +355,42 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
         ],
         Row(
           children: [
+            // 📍 UPDATED: "Call Farmer" is now "Chat with Farmer"
             Expanded(
               child: ElevatedButton.icon(
-                onPressed: () => _confirmCall(phone), 
-                icon: const Icon(Icons.call, color: Colors.white),
-                label: Text(AppTranslations.translate(context, 'call_farmer')),
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.blue, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), padding: const EdgeInsets.symmetric(vertical: 15)),
+                onPressed: _navigateToChat,
+                icon: const Icon(Icons.chat_bubble_outline, color: Colors.white),
+                label: const Text("Chat with Farmer"),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: Colors.blueAccent,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    padding: const EdgeInsets.symmetric(vertical: 15)
+                ),
               ),
             ),
             const SizedBox(width: 10),
             Expanded(
-              child: stock <= 0 ? Center(child: Text(AppTranslations.translate(context, 'sold_out'), style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold)))
-                  : (_isAddedToCart ? Container(
-                height: 50,
-                alignment: Alignment.center,
-                decoration: BoxDecoration(color: Colors.green[50], borderRadius: BorderRadius.circular(12), border: Border.all(color: Colors.green)),
-                child: const Text("In Cart ✔", style: TextStyle(color: Colors.green, fontWeight: FontWeight.bold)),
-              )
-                  : ElevatedButton(
-                onPressed: _updateCart,
-                style: ElevatedButton.styleFrom(backgroundColor: Colors.orange, shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)), padding: const EdgeInsets.symmetric(vertical: 15)),
-                child: Text(AppTranslations.translate(context, 'add_to_cart'), style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)),
-              )),
+              child: stock <= 0
+                  ? Center(child: Text(AppTranslations.translate(context, 'sold_out'), style: const TextStyle(color: Colors.red, fontWeight: FontWeight.bold)))
+                  : ElevatedButton.icon(
+                // 📍 UPDATED: Dynamic Logic - If in cart, go to cart. Else, add to cart.
+                onPressed: _isAddedToCart
+                    ? () => Navigator.push(context, MaterialPageRoute(builder: (c) => const CartScreen()))
+                    : _updateCart,
+                icon: Icon(
+                    _isAddedToCart ? Icons.arrow_forward : Icons.shopping_basket_outlined,
+                    color: Colors.white
+                ),
+                label: Text(
+                    _isAddedToCart ? "Go to Cart" : AppTranslations.translate(context, 'add_to_cart'),
+                    style: const TextStyle(color: Colors.white, fontWeight: FontWeight.bold)
+                ),
+                style: ElevatedButton.styleFrom(
+                    backgroundColor: _isAddedToCart ? Colors.green : Colors.orange,
+                    shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+                    padding: const EdgeInsets.symmetric(vertical: 15)
+                ),
+              ),
             ),
           ],
         ),
@@ -433,7 +441,7 @@ class _ProductDetailsScreenState extends State<ProductDetailsScreen> {
                         Text(" ${rev['rating']}", style: const TextStyle(fontSize: 12)),
                       ],
                     ),
-                    subtitle: Text(rev['review'] ?? rev['comment'] ?? ""),
+                    subtitle: Text(rev['review'] ?? ""),
                   ),
                 );
               },

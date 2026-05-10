@@ -6,6 +6,7 @@ import 'package:url_launcher/url_launcher.dart';
 import 'package:pdf/pdf.dart';
 import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
+import '../notification_request_service.dart';
 import '../translations.dart';
 
 class MyOrdersScreen extends StatelessWidget {
@@ -31,6 +32,7 @@ class MyOrdersScreen extends StatelessWidget {
         throw 'Could not launch';
       }
     } catch (e) {
+      if (!context.mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text(
@@ -111,11 +113,16 @@ class MyOrdersScreen extends StatelessWidget {
     final sellers = <String, Map<String, dynamic>>{};
     for (final item in _orderItems(order)) {
       final sellerEmail = _toText(item['farmerEmail'], fallback: '');
-      final sellerKey = sellerEmail.isEmpty ? _toText(item['farmerName']) : sellerEmail;
+      final sellerKey = sellerEmail.isEmpty
+          ? _toText(item['farmerName'])
+          : sellerEmail;
       sellers.putIfAbsent(sellerKey, () {
         return {
           'farmerEmail': sellerEmail,
-          'farmerName': _toText(item['farmerName'], fallback: AppTranslations.translateForLocale('en', 'farmer_badge')),
+          'farmerName': _toText(
+            item['farmerName'],
+            fallback: AppTranslations.translateForLocale('en', 'farmer_badge'),
+          ),
           'farmerPhone': _toText(item['farmerPhone'], fallback: 'N/A'),
           'farmerAddress': _toText(item['farmerAddress'], fallback: 'N/A'),
           'deliveryCharge': _toDouble(item['deliveryCharge']),
@@ -207,10 +214,7 @@ class MyOrdersScreen extends StatelessWidget {
           pw.Center(
             child: pw.Text(
               AppTranslations.translateForLocale(lang, 'tax_invoice'),
-              style: pw.TextStyle(
-                fontSize: 22,
-                fontWeight: pw.FontWeight.bold,
-              ),
+              style: pw.TextStyle(fontSize: 22, fontWeight: pw.FontWeight.bold),
             ),
           ),
           pw.SizedBox(height: 20),
@@ -222,7 +226,10 @@ class MyOrdersScreen extends StatelessWidget {
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
-                      AppTranslations.translateForLocale(lang, 'sold_by_seller'),
+                      AppTranslations.translateForLocale(
+                        lang,
+                        'sold_by_seller',
+                      ),
                       style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
                     ),
                     pw.SizedBox(height: 6),
@@ -240,7 +247,9 @@ class MyOrdersScreen extends StatelessWidget {
                                   'farmer_badge',
                                 ),
                               ),
-                              style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
+                              style: pw.TextStyle(
+                                fontWeight: pw.FontWeight.bold,
+                              ),
                             ),
                             pw.Text(
                               '${AppTranslations.translateForLocale(lang, 'phone')}: ${_toText(seller['farmerPhone'])}',
@@ -266,7 +275,10 @@ class MyOrdersScreen extends StatelessWidget {
                   crossAxisAlignment: pw.CrossAxisAlignment.start,
                   children: [
                     pw.Text(
-                      AppTranslations.translateForLocale(lang, 'bill_to_customer'),
+                      AppTranslations.translateForLocale(
+                        lang,
+                        'bill_to_customer',
+                      ),
                       style: pw.TextStyle(fontWeight: pw.FontWeight.bold),
                     ),
                     pw.SizedBox(height: 6),
@@ -320,7 +332,10 @@ class MyOrdersScreen extends StatelessWidget {
               AppTranslations.translateForLocale(lang, 'qty'),
               AppTranslations.translateForLocale(lang, 'total_amount'),
             ],
-            headerStyle: pw.TextStyle(fontWeight: pw.FontWeight.bold, fontSize: 10),
+            headerStyle: pw.TextStyle(
+              fontWeight: pw.FontWeight.bold,
+              fontSize: 10,
+            ),
             cellStyle: const pw.TextStyle(fontSize: 9),
             data: List.generate(items.length, (index) {
               final item = items[index];
@@ -462,7 +477,10 @@ class MyOrdersScreen extends StatelessWidget {
                             seller['farmerPhone']?.toString(),
                             context,
                           ),
-                          icon: const Icon(Icons.call, color: Color(0xFF4A6D41)),
+                          icon: const Icon(
+                            Icons.call,
+                            color: Color(0xFF4A6D41),
+                          ),
                           label: Text(
                             AppTranslations.translate(context, 'tap_to_call'),
                             style: const TextStyle(color: Color(0xFF4A6D41)),
@@ -492,9 +510,16 @@ class MyOrdersScreen extends StatelessWidget {
     showModalBottomSheet(
       context: context,
       isScrollControlled: true,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(20))),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
       builder: (context) => Padding(
-        padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom, top: 20, left: 20, right: 20),
+        padding: EdgeInsets.only(
+          bottom: MediaQuery.of(context).viewInsets.bottom,
+          top: 20,
+          left: 20,
+          right: 20,
+        ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           crossAxisAlignment: CrossAxisAlignment.start,
@@ -508,7 +533,10 @@ class MyOrdersScreen extends StatelessWidget {
               controller: reasonController,
               maxLines: 3,
               decoration: InputDecoration(
-                hintText: AppTranslations.translate(context, 'tell_order_issue'),
+                hintText: AppTranslations.translate(
+                  context,
+                  'tell_order_issue',
+                ),
                 border: OutlineInputBorder(),
               ),
             ),
@@ -516,13 +544,16 @@ class MyOrdersScreen extends StatelessWidget {
             ElevatedButton(
               onPressed: () async {
                 if (reasonController.text.isEmpty) return;
-                await FirebaseFirestore.instance.collection('order_issues').add({
-                  'orderId': orderId,
-                  'customerId': FirebaseAuth.instance.currentUser?.uid,
-                  'issue': reasonController.text,
-                  'timestamp': FieldValue.serverTimestamp(),
-                  'status': 'Pending',
-                });
+                await FirebaseFirestore.instance
+                    .collection('order_issues')
+                    .add({
+                      'orderId': orderId,
+                      'customerId': FirebaseAuth.instance.currentUser?.uid,
+                      'issue': reasonController.text,
+                      'timestamp': FieldValue.serverTimestamp(),
+                      'status': 'Pending',
+                    });
+                if (!context.mounted) return;
                 Navigator.pop(context);
                 ScaffoldMessenger.of(context).showSnackBar(
                   SnackBar(
@@ -535,7 +566,10 @@ class MyOrdersScreen extends StatelessWidget {
                   ),
                 );
               },
-              style: ElevatedButton.styleFrom(backgroundColor: Colors.red, minimumSize: const Size(double.infinity, 45)),
+              style: ElevatedButton.styleFrom(
+                backgroundColor: Colors.red,
+                minimumSize: const Size(double.infinity, 45),
+              ),
               child: Text(
                 AppTranslations.translate(context, 'submit_report'),
                 style: const TextStyle(color: Colors.white),
@@ -561,7 +595,7 @@ class MyOrdersScreen extends StatelessWidget {
           IconButton(
             icon: const Icon(Icons.logout),
             onPressed: () => _showLogoutDialog(context),
-          )
+          ),
         ],
       ),
       body: StreamBuilder<QuerySnapshot>(
@@ -572,7 +606,9 @@ class MyOrdersScreen extends StatelessWidget {
             .snapshots(),
         builder: (context, snapshot) {
           if (snapshot.connectionState == ConnectionState.waiting) {
-            return const Center(child: CircularProgressIndicator(color: Color(0xFF4A6D41)));
+            return const Center(
+              child: CircularProgressIndicator(color: Color(0xFF4A6D41)),
+            );
           }
           if (!snapshot.hasData || snapshot.data!.docs.isEmpty) {
             return Center(
@@ -588,7 +624,8 @@ class MyOrdersScreen extends StatelessWidget {
             physics: const BouncingScrollPhysics(),
             itemCount: snapshot.data!.docs.length,
             itemBuilder: (context, index) {
-              var orderData = snapshot.data!.docs[index].data() as Map<String, dynamic>;
+              var orderData =
+                  snapshot.data!.docs[index].data() as Map<String, dynamic>;
               String docId = snapshot.data!.docs[index].id;
               return _buildOrderCard(context, orderData, docId);
             },
@@ -598,7 +635,11 @@ class MyOrdersScreen extends StatelessWidget {
     );
   }
 
-  Widget _buildOrderCard(BuildContext context, Map<String, dynamic> order, String docId) {
+  Widget _buildOrderCard(
+    BuildContext context,
+    Map<String, dynamic> order,
+    String docId,
+  ) {
     final status =
         order['status']?.toString() ??
         AppTranslations.translate(context, 'requested');
@@ -607,10 +648,9 @@ class MyOrdersScreen extends StatelessWidget {
     final sellerNames = sellers
         .map((seller) => _toText(seller['farmerName'], fallback: 'Seller'))
         .join(", ");
-    final productNames = items
-        .map((item) => _toText(item['name']))
-        .join(", ");
-    final farmerReason = order['rejectionReason']?.toString() ??
+    final productNames = items.map((item) => _toText(item['name'])).join(", ");
+    final farmerReason =
+        order['rejectionReason']?.toString() ??
         order['rejectReason']?.toString() ??
         AppTranslations.translate(context, 'no_reason_provided');
     final isDelivered = _isDeliveredStatus(status);
@@ -623,10 +663,15 @@ class MyOrdersScreen extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           ListTile(
-            title: Text(productNames,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontWeight: FontWeight.bold, color: Color(0xFF4A6D41))),
+            title: Text(
+              productNames,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontWeight: FontWeight.bold,
+                color: Color(0xFF4A6D41),
+              ),
+            ),
             subtitle: Text(
               '${AppTranslations.translate(context, 'order_id')}: #${docId.substring(0, 8)} | ${order['timestamp'] != null ? DateFormat('dd MMM').format((order['timestamp'] as Timestamp).toDate()) : ''}\nSeller: $sellerNames',
             ),
@@ -639,7 +684,10 @@ class MyOrdersScreen extends StatelessWidget {
               width: double.infinity,
               padding: const EdgeInsets.all(10),
               margin: const EdgeInsets.symmetric(horizontal: 15, vertical: 5),
-              decoration: BoxDecoration(color: Colors.red.withOpacity(0.1), borderRadius: BorderRadius.circular(8)),
+              decoration: BoxDecoration(
+                color: Colors.red.withValues(alpha: 0.1),
+                borderRadius: BorderRadius.circular(8),
+              ),
               child: Text(
                 '${AppTranslations.translate(context, 'reason_label')}: $farmerReason',
                 style: const TextStyle(
@@ -692,20 +740,28 @@ class MyOrdersScreen extends StatelessWidget {
                   Expanded(
                     child: ElevatedButton.icon(
                       onPressed: () => _callSellerAction(context, order),
-                      icon: const Icon(Icons.call, size: 18, color: Colors.white),
+                      icon: const Icon(
+                        Icons.call,
+                        size: 18,
+                        color: Colors.white,
+                      ),
                       label: Text(
                         AppTranslations.translate(context, 'call_farmer'),
                         style: const TextStyle(color: Colors.white),
                       ),
-                      style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF4A6D41)),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: const Color(0xFF4A6D41),
+                      ),
                     ),
                   ),
                 if (status == 'Shipping') ...[
                   const SizedBox(width: 10),
                   Expanded(
                     child: ElevatedButton(
-                      onPressed: () => FirebaseFirestore.instance.collection('orders').doc(docId).update({'status': 'Delivered'}),
-                      style: ElevatedButton.styleFrom(backgroundColor: Colors.green),
+                      onPressed: () => _confirmReceived(order, docId),
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: Colors.green,
+                      ),
                       child: Text(
                         AppTranslations.translate(context, 'confirm_received'),
                         style: const TextStyle(color: Colors.white),
@@ -721,7 +777,34 @@ class MyOrdersScreen extends StatelessWidget {
     );
   }
 
-  Widget _actionButton(IconData icon, String label, VoidCallback onTap, {Color color = Colors.black87}) {
+  Future<void> _confirmReceived(
+    Map<String, dynamic> order,
+    String docId,
+  ) async {
+    await FirebaseFirestore.instance.collection('orders').doc(docId).update({
+      'status': 'Delivered',
+    });
+
+    final customerName = _toText(order['customerName'], fallback: 'Customer');
+    for (final seller in _sellerProfiles(order)) {
+      await NotificationRequestService.send(
+        recipientEmail: seller['farmerEmail']?.toString(),
+        recipientRole: 'farmer',
+        title: 'Order delivered',
+        body: '$customerName confirmed receiving the order.',
+        type: 'customer_order_delivered',
+        orderId: docId,
+        data: {'status': 'Delivered'},
+      );
+    }
+  }
+
+  Widget _actionButton(
+    IconData icon,
+    String label,
+    VoidCallback onTap, {
+    Color color = Colors.black87,
+  }) {
     return TextButton.icon(
       onPressed: onTap,
       icon: Icon(icon, size: 18, color: color),
@@ -730,11 +813,23 @@ class MyOrdersScreen extends StatelessWidget {
   }
 
   Widget _statusChip(String status) {
-    Color color = status == 'Delivered' ? Colors.green : (status == 'Rejected' ? Colors.red : Colors.blue);
+    Color color = status == 'Delivered'
+        ? Colors.green
+        : (status == 'Rejected' ? Colors.red : Colors.blue);
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-      decoration: BoxDecoration(color: color, borderRadius: BorderRadius.circular(8)),
-      child: Text(status, style: const TextStyle(color: Colors.white, fontSize: 10, fontWeight: FontWeight.bold)),
+      decoration: BoxDecoration(
+        color: color,
+        borderRadius: BorderRadius.circular(8),
+      ),
+      child: Text(
+        status,
+        style: const TextStyle(
+          color: Colors.white,
+          fontSize: 10,
+          fontWeight: FontWeight.bold,
+        ),
+      ),
     );
   }
 }
@@ -761,12 +856,16 @@ class _RatingManager extends StatelessWidget {
                 showModalBottomSheet(
                   context: context,
                   isScrollControlled: true,
-                  builder: (context) => _RatingSheet(order: order, orderId: orderId),
+                  builder: (context) =>
+                      _RatingSheet(order: order, orderId: orderId),
                 );
               },
               child: Container(
                 padding: const EdgeInsets.all(10),
-                decoration: BoxDecoration(border: Border.all(color: Colors.orange), borderRadius: BorderRadius.circular(8)),
+                decoration: BoxDecoration(
+                  border: Border.all(color: Colors.orange),
+                  borderRadius: BorderRadius.circular(8),
+                ),
                 child: Row(
                   mainAxisAlignment: MainAxisAlignment.center,
                   children: [
@@ -797,8 +896,23 @@ class _RatingManager extends StatelessWidget {
                   fontSize: 12,
                 ),
               ),
-              Row(children: List.generate(5, (i) => Icon(i < rating ? Icons.star : Icons.star_border, color: Colors.orange, size: 16))),
-              Text("\"${review['review']?.toString() ?? ''}\"", style: const TextStyle(fontStyle: FontStyle.italic, fontSize: 13)),
+              Row(
+                children: List.generate(
+                  5,
+                  (i) => Icon(
+                    i < rating ? Icons.star : Icons.star_border,
+                    color: Colors.orange,
+                    size: 16,
+                  ),
+                ),
+              ),
+              Text(
+                "\"${review['review']?.toString() ?? ''}\"",
+                style: const TextStyle(
+                  fontStyle: FontStyle.italic,
+                  fontSize: 13,
+                ),
+              ),
             ],
           ),
         );
@@ -823,7 +937,12 @@ class _RatingSheetState extends State<_RatingSheet> {
   @override
   Widget build(BuildContext context) {
     return Padding(
-      padding: EdgeInsets.only(bottom: MediaQuery.of(context).viewInsets.bottom, top: 20, left: 20, right: 20),
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+        top: 20,
+        left: 20,
+        right: 20,
+      ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
@@ -833,10 +952,17 @@ class _RatingSheetState extends State<_RatingSheet> {
           ),
           Row(
             mainAxisAlignment: MainAxisAlignment.center,
-            children: List.generate(5, (i) => IconButton(
-              icon: Icon(i < _rating ? Icons.star : Icons.star_border, color: Colors.orange, size: 35),
-              onPressed: () => setState(() => _rating = i + 1),
-            )),
+            children: List.generate(
+              5,
+              (i) => IconButton(
+                icon: Icon(
+                  i < _rating ? Icons.star : Icons.star_border,
+                  color: Colors.orange,
+                  size: 35,
+                ),
+                onPressed: () => setState(() => _rating = i + 1),
+              ),
+            ),
           ),
           TextField(
             controller: _reviewController,
@@ -852,13 +978,18 @@ class _RatingSheetState extends State<_RatingSheet> {
                 'orderId': widget.orderId,
                 'rating': _rating,
                 'review': _reviewController.text,
-                'customerName': FirebaseAuth.instance.currentUser?.displayName ??
+                'customerName':
+                    FirebaseAuth.instance.currentUser?.displayName ??
                     AppTranslations.translate(context, 'customer'),
                 'timestamp': FieldValue.serverTimestamp(),
               });
+              if (!context.mounted) return;
               Navigator.pop(context);
             },
-            style: ElevatedButton.styleFrom(backgroundColor: const Color(0xFF4A6D41), minimumSize: const Size(double.infinity, 45)),
+            style: ElevatedButton.styleFrom(
+              backgroundColor: const Color(0xFF4A6D41),
+              minimumSize: const Size(double.infinity, 45),
+            ),
             child: Text(
               AppTranslations.translate(context, 'submit_review'),
               style: const TextStyle(color: Colors.white),
